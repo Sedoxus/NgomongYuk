@@ -1,0 +1,38 @@
+{
+  "name": "ngomongyuk",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build:contracts": "npm run build --workspace=@ngomongyuk/contracts",
+    "build:packages": "npm run build:contracts",
+    "build:web": "npm run build --workspace=@ngomongyuk/web",
+    "build:api": "npm run build --workspace=@ngomongyuk/api",
+    "build": "npm run build:packages && npm run build:web && npm run build:api",
+    "dev": "npm run build:packages && concurrently -k --names contracts,web,api --prefix-colors cyan,green,yellow \"npm run dev:contracts\" \"npm run dev:web\" \"npm run dev:api\"",
+    "dev:contracts": "npm run dev --workspace=@ngomongyuk/contracts",
+    "dev:web": "npm run dev --workspace=@ngomongyuk/web",
+    "dev:api": "npm run start:dev --workspace=@ngomongyuk/api",
+    "typecheck": "npm run typecheck --workspace=@ngomongyuk/contracts && npm exec --workspace=@ngomongyuk/web -- tsc --noEmit && npm exec --workspace=@ngomongyuk/api -- tsc --noEmit",
+    "setup": "npm install && npm run build:contracts && npm exec --workspace=@ngomongyuk/api -- prisma generate",
+    "lint": "npm run lint --workspace=@ngomongyuk/web && npm exec --workspace=@ngomongyuk/api -- eslint \"{src,apps,libs,test}/**/*.ts\"",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,mjs,cjs,json,md}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,mjs,cjs,json,md}\"",
+    "test": "npm run test --workspaces --if-present"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.5",
+    "prettier": "^3.9.7"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sedoxus/NgomongYuk.git"
+  },
+  "license": "ISC"
+}

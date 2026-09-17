@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+out/
+.next/
+coverage/
+
+# Generated / lock files
+package-lock.json
+*.tsbuildinfo
+next-env.d.ts
+
+# Prisma generated client (if any)
+**/generated/
+
+# Tooling/editor config dirs
+.agents/
+.claude/
+.cursor/
+.devin/
+.windsurf/
+.vercel/
