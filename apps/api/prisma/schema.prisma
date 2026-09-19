@@ -6,8 +6,121 @@
 generator client {
   provider = "prisma-client"
   output   = "../generated/prisma"
+  moduleFormat ="cjs"
 }
 
 datasource db {
-  provider = "postgresql"
+  provider  = "postgresql"
+
+}
+
+enum OrderStatus {
+  draft
+  awaiting_confirmation
+  submitted
+  preparing
+  ready
+  completed
+  cancelled
+  expired
+
+  @@map("order_status")
+}
+
+enum ConfirmationChannel {
+  voice
+  button
+
+  @@map("confirmation_channel")
+}
+
+enum OrderActionType {
+  add_items
+  remove_item
+  update_quantity
+  update_note
+  confirm_order
+
+  @@map("order_action_type")
+}
+
+model MenuCategory {
+  id        String  @id @default(uuid()) @db.Uuid
+  name      String  @unique @db.VarChar(120)
+  sortOrder Int     @default(0) @map("sort_order")
+  isActive  Boolean @default(true) @map("is_active")
+
+  menuItems MenuItem[]
+
+  @@map("menu_categories")
+}
+
+model MenuItem {
+  id            String   @id @default(uuid()) @db.Uuid
+  categoryId    String   @map("category_id") @db.Uuid
+  displayNumber Int      @unique @map("display_number")
+  name          String   @db.VarChar(160)
+  description   String?  @db.Text
+  priceRupiah   BigInt   @map("price_rupiah")
+  aliases       Json? // Sebutan lain, misalnya crispy/krispi
+  tags          Json? // Contoh: manis, pedas, ringan
+  isSpecial     Boolean  @default(false) @map("is_special")
+  isAvailable   Boolean  @default(true) @map("is_available")
+  imageUrl      String?  @map("image_url") @db.Text
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  category   MenuCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  orderItems OrderItem[]
+
+  @@map("menu_items")
+}
+
+model Order {
+  id                String               @id @default(uuid()) @db.Uuid
+  sessionId         String               @unique @map("session_id") @db.Uuid
+  orderNumber       String?              @unique @map("order_number") @db.VarChar(32) // Kosong selama draft
+  status            OrderStatus          @default(draft)
+  totalAmountRupiah BigInt               @default(0) @map("total_amount_rupiah")
+  version           Int                  @default(1)
+  confirmedVia      ConfirmationChannel? @map("confirmed_via")
+  confirmedAt       DateTime?            @map("confirmed_at") @db.Timestamptz(6)
+  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  orderItems   OrderItem[]
+  orderActions OrderAction[]
+
+  @@index([status, createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id               String   @id @default(uuid()) @db.Uuid
+  orderId          String   @map("order_id") @db.Uuid
+  menuItemId       String   @map("menu_item_id") @db.Uuid
+  itemNameSnapshot String   @map("item_name_snapshot") @db.VarChar(160)
+  unitPriceRupiah  BigInt   @map("unit_price_rupiah")
+  quantity         Int
+  modifierNotes    String?  @map("modifier_notes") @db.Text
+  lineTotalRupiah  BigInt   @map("line_total_rupiah")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  order    Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+
+  @@map("order_items")
+}
+
+model OrderAction {
+  id         String          @id @default(uuid()) @db.Uuid
+  orderId    String          @map("order_id") @db.Uuid
+  requestId  String          @unique @map("request_id") @db.Uuid
+  actionType OrderActionType @map("action_type")
+  payload    Json? // ID menu/jumlah/catatan yang diterapkan; bukan transkrip
+  createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("order_actions")
 }
