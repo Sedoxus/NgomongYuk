@@ -9,3 +9,6 @@ export * from './menu/menu.js';
 
 // order
 export * from './order/order.js';
+
+// kitchen
+export * from './kitchen/kitchen.js';
