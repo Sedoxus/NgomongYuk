@@ -5,6 +5,14 @@ import { defineConfig } from 'vite';
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  optimizeDeps: {
+    // Paket workspace di-link, jadi Vite tidak otomatis pre-bundle-nya.
+    // dist-nya CommonJS → harus lewat esbuild agar named export bisa dibaca browser.
+    include: ['@ngomongyuk/contracts'],
+  },
+  build: {
+    commonjsOptions: { include: [/packages\/contracts/, /node_modules/] },
+  },
   server: {
     port: 3000,
     strictPort: true,
