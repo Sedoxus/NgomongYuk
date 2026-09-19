@@ -4,7 +4,7 @@ Monorepo untuk NgomongYuk. Terdiri dari:
 
 | Bagian           | Lokasi               | Stack                        | Port (dev) |
 | ---------------- | -------------------- | ---------------------------- | ---------- |
-| Web              | `apps/web`           | Next.js 16 + React 19        | 3000       |
+| Web              | `apps/web`           | Vite + React 19 + Tailwind 4 | 3000       |
 | API              | `apps/api`           | NestJS + Prisma (PostgreSQL) | 3001       |
 | Shared contracts | `packages/contracts` | TypeScript + Zod             | -          |
 | ASR service      | `services/asr`       | Python + FastAPI             | 8001       |
