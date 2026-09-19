@@ -19,7 +19,7 @@
     "dev:contracts": "npm run dev --workspace=@ngomongyuk/contracts",
     "dev:web": "npm run dev --workspace=@ngomongyuk/web",
     "dev:api": "npm run start:dev --workspace=@ngomongyuk/api",
-    "typecheck": "npm run typecheck --workspace=@ngomongyuk/contracts && npm exec --workspace=@ngomongyuk/web -- tsc --noEmit && npm exec --workspace=@ngomongyuk/api -- tsc --noEmit",
+    "typecheck": "npm run typecheck --workspace=@ngomongyuk/contracts && npm run typecheck --workspace=@ngomongyuk/web && npm exec --workspace=@ngomongyuk/api -- tsc --noEmit",
     "setup": "npm install && npm run build:contracts && npm exec --workspace=@ngomongyuk/api -- prisma generate",
     "lint": "npm run lint --workspace=@ngomongyuk/web && npm exec --workspace=@ngomongyuk/api -- eslint \"{src,apps,libs,test}/**/*.ts\"",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,mjs,cjs,json,md}\"",
