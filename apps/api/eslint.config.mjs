@@ -6,7 +6,11 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['eslint.config.mjs'],
+    // File yang bukan kode kita: config ESLint sendiri, hasil generate Prisma
+    // (pakai @ts-nocheck sehingga meracuni type-info ESLint jadi `any`),
+    // dan output build. Ini bukan "mematikan aturan" — folder ini memang
+    // di luar tanggung jawab lint karena bukan kita yang menulisnya.
+    ignores: ['eslint.config.mjs', 'generated/**', 'dist/**'],
   },
   eslint.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,

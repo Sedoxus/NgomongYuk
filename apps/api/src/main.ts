@@ -9,4 +9,6 @@ async function bootstrap() {
   const port = config.get('API_PORT', { infer: true });
   await app.listen(Number(port));
 }
-bootstrap();
+// `void` menandai secara eksplisit bahwa kita sengaja tidak menunggu promise
+// bootstrap di top-level (tidak ada yang bisa menangani hasilnya di sini).
+void bootstrap();
