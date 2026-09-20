@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { KITCHEN_STATUSES, type KitchenOrder, type KitchenStatus } from '@ngomongyuk/contracts';
+import { useEffect, useRef, useState } from 'react';
+import type { KitchenOrder } from '@ngomongyuk/contracts';
 import { isMockDataSource, kitchenRepository, MockKitchenRepository } from '..';
-import { useKitchenStore } from '../store';
-import { KitchenColumn } from './KitchenColumn';
+import { BOARD_SLOTS, useKitchenStore } from '../store';
+import { OrderTile } from './OrderTile';
+
+const UNDO_WINDOW_MS = 6000;
 
 /** Bunyi pendek saat order baru masuk (WebAudio, tanpa file). */
 function chime() {
@@ -21,88 +23,70 @@ function chime() {
   }
 }
 
-function averageElapsed(orders: KitchenOrder[]): number {
-  if (orders.length === 0) return 0;
-  const now = Date.now();
-  const total = orders.reduce(
-    (sum, o) => sum + (now - new Date(o.confirmedAt ?? o.createdAt).getTime()),
-    0,
-  );
-  return total / orders.length / 1000;
+function useClock(): string {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 15_000);
+    return () => clearInterval(id);
+  }, []);
+  return now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 }
 
 export function KitchenBoard() {
-  const { orders, loading, error, pending, lastArrivalAt, connect, advance, load } =
-    useKitchenStore();
-  const [sound, setSound] = useState(true);
+  const { orders, error, lastBumped, lastArrivalAt, connect, bump, undo } = useKitchenStore();
   const seenArrival = useRef<number | null>(null);
+  const clock = useClock();
+  // Toast undo: hilang sendiri setelah UNDO_WINDOW_MS.
+  const [undoExpired, setUndoExpired] = useState<KitchenOrder | null>(null);
+  const undoVisible = lastBumped !== null && undoExpired !== lastBumped;
 
   useEffect(() => connect(), [connect]);
 
   useEffect(() => {
     if (lastArrivalAt && lastArrivalAt !== seenArrival.current) {
       seenArrival.current = lastArrivalAt;
-      if (sound) chime();
+      chime();
     }
-  }, [lastArrivalAt, sound]);
+  }, [lastArrivalAt]);
 
-  const byStatus = useMemo(() => {
-    const groups: Record<KitchenStatus, KitchenOrder[]> = {
-      submitted: [],
-      preparing: [],
-      ready: [],
+  useEffect(() => {
+    if (!lastBumped) return;
+    const id = setTimeout(() => setUndoExpired(lastBumped), UNDO_WINDOW_MS);
+    return () => clearTimeout(id);
+  }, [lastBumped]);
+
+  // Keyboard = bump bar: 1–8 selesaikan tile ke-n, R undo, N simulasi order (mock).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const n = Number(e.key);
+      if (n >= 1 && n <= BOARD_SLOTS) {
+        const order = useKitchenStore.getState().orders[n - 1];
+        if (order) void bump(order.id);
+      } else if (e.key === 'r' || e.key === 'R') {
+        void undo();
+      } else if ((e.key === 'n' || e.key === 'N') && isMockDataSource) {
+        (kitchenRepository as MockKitchenRepository).simulateIncomingOrder();
+      }
     };
-    for (const o of orders) {
-      const s = o.status as KitchenStatus;
-      if (s in groups) groups[s].push(o);
-    }
-    for (const s of KITCHEN_STATUSES) {
-      groups[s].sort(
-        (a, b) =>
-          new Date(a.confirmedAt ?? a.createdAt).getTime() -
-          new Date(b.confirmedAt ?? b.createdAt).getTime(),
-      );
-    }
-    return groups;
-  }, [orders]);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [bump, undo]);
 
-  const active = byStatus.submitted.length + byStatus.preparing.length;
-  const avg = averageElapsed([...byStatus.submitted, ...byStatus.preparing]);
+  const visible = orders.slice(0, BOARD_SLOTS);
+  const waiting = orders.length - visible.length;
 
   return (
-    <div className="flex h-full flex-col gap-3 bg-canvas p-3">
-      <header className="flex items-center gap-3 rounded-lg border border-line bg-surface px-4 py-2">
-        <span className="h-6 w-2 rounded-sm bg-brand" aria-hidden="true" />
-        <h1 className="font-display text-lg font-medium tracking-wide">DAPUR — Drive-Thru</h1>
-        <span className="ml-auto text-xs text-ink-muted">
-          {active} aktif · rata-rata {Math.floor(avg / 60)}:
-          {String(Math.floor(avg % 60)).padStart(2, '0')}
-        </span>
-        <button
-          type="button"
-          onClick={() => setSound((v) => !v)}
-          className="rounded-full border border-line px-3 py-1 text-xs text-ink-muted hover:bg-canvas"
-          aria-pressed={sound}
-        >
-          {sound ? 'Suara: on' : 'Suara: off'}
-        </button>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="rounded-full border border-line px-3 py-1 text-xs text-ink-muted hover:bg-canvas"
-        >
-          Muat ulang
-        </button>
-        {isMockDataSource && (
-          <button
-            type="button"
-            onClick={() => (kitchenRepository as MockKitchenRepository).simulateIncomingOrder()}
-            className="rounded-full bg-brand px-3 py-1 text-xs font-medium text-white hover:bg-brand-dark"
-            title="Hanya di mode mock"
-          >
-            + Simulasi order
-          </button>
+    <div className="relative flex h-full flex-col gap-2 bg-canvas p-3">
+      <header className="flex items-center gap-3 px-1 text-sm">
+        <span className="h-5 w-1.5 rounded-sm bg-brand" aria-hidden="true" />
+        <h1 className="font-display text-base font-medium tracking-wide">DAPUR</h1>
+        {waiting > 0 && (
+          <span className="rounded-full bg-brand px-2 py-0.5 text-xs font-medium text-white">
+            {waiting} menunggu
+          </span>
         )}
+        <span className="ml-auto font-mono text-ink-muted">{clock}</span>
       </header>
 
       {error && (
@@ -114,20 +98,31 @@ export function KitchenBoard() {
         </p>
       )}
 
-      <div className="grid min-h-0 flex-1 grid-cols-3 gap-3">
-        {KITCHEN_STATUSES.map((s) => (
-          <KitchenColumn
-            key={s}
-            status={s}
-            orders={byStatus[s]}
-            pending={pending}
-            onAdvance={(id) => void advance(id)}
-          />
-        ))}
+      <div className="grid min-h-0 flex-1 grid-cols-4 grid-rows-2 gap-2">
+        {Array.from({ length: BOARD_SLOTS }, (_, i) => {
+          const order = visible[i];
+          return order ? (
+            <OrderTile key={order.id} order={order} slot={i + 1} onBump={(id) => void bump(id)} />
+          ) : (
+            <div key={`empty-${i}`} className="rounded-lg border border-dashed border-line" />
+          );
+        })}
       </div>
 
-      {loading && orders.length === 0 && (
-        <p className="text-center text-sm text-ink-faint">Memuat order…</p>
+      {undoVisible && (
+        <div
+          role="status"
+          className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-full bg-ink px-4 py-2 text-sm text-white shadow-lg"
+        >
+          <span>Order {lastBumped?.orderNumber} selesai</span>
+          <button
+            type="button"
+            onClick={() => void undo()}
+            className="font-medium text-amber underline-offset-2 hover:underline"
+          >
+            Batalkan (R)
+          </button>
+        </div>
       )}
     </div>
   );
