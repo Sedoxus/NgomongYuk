@@ -101,11 +101,13 @@ function makeOrder(
 
 export class MockKitchenRepository implements KitchenRepository {
   private orders: KitchenOrder[] = [
-    makeOrder('ready', 245),
-    makeOrder('preparing', 151),
-    makeOrder('submitted', 312, { needsReview: true }),
-    makeOrder('submitted', 40),
+    makeOrder('submitted', 319),
+    makeOrder('submitted', 157),
+    makeOrder('submitted', 46),
+    makeOrder('submitted', 6),
   ];
+  /** Order yang sudah di-bump, disimpan supaya bisa di-undo. */
+  private completed = new Map<string, KitchenOrder>();
   private listeners = new Set<(event: KitchenEvent) => void>();
 
   async list(): Promise<KitchenOrder[]> {
@@ -115,7 +117,7 @@ export class MockKitchenRepository implements KitchenRepository {
 
   async updateStatus(orderId: string, status: OrderStatus, version: number): Promise<KitchenOrder> {
     await delay(150);
-    const order = this.orders.find((o) => o.id === orderId);
+    const order = this.orders.find((o) => o.id === orderId) ?? this.completed.get(orderId);
     if (!order) throw new Error('Order tidak ditemukan');
     if (order.version !== version) throw new Error('Order sudah berubah, muat ulang');
     order.status = status;
@@ -123,8 +125,11 @@ export class MockKitchenRepository implements KitchenRepository {
     const snapshot = structuredClone(order);
     if (status === 'completed' || status === 'cancelled') {
       this.orders = this.orders.filter((o) => o.id !== orderId);
+      this.completed.set(orderId, order);
       this.emit({ type: 'order.removed', orderId });
     } else {
+      // Undo: kembalikan ke papan kalau sebelumnya sudah dihapus.
+      if (this.completed.delete(orderId)) this.orders.push(order);
       this.emit({ type: 'order.updated', order: snapshot });
     }
     return snapshot;
@@ -135,7 +140,7 @@ export class MockKitchenRepository implements KitchenRepository {
     return () => this.listeners.delete(onEvent);
   }
 
-  /** Dipakai dev panel: simulasi order baru masuk dari OCB. */
+  /** Dev: simulasi order baru masuk dari OCB. */
   simulateIncomingOrder(): void {
     const order = makeOrder('submitted', 0);
     this.orders.push(order);
