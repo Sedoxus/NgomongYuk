@@ -23,13 +23,25 @@ MENU_REVIEW_THRESHOLD = 90
 
 NUMBER_PREFIXES = ("nomor", "nomer", "no")
 
+#: Frasa rujukan -> makna. Frasa terpanjang dicocokkan lebih dulu, supaya
+#: "yang pertama tadi" tidak terpotong jadi "yang pertama".
 REF_PHRASES: dict[str, str] = {
-    "yang tadi": "last",
-    "yang barusan": "last",
-    "yang terakhir": "last",
+    "yang nomor satu tadi": "first",
+    "yang pertama tadi": "first",
+    "yang terakhir tadi": "last",
+    "yang paling bawah": "last",
+    "pesanan pertama": "first",
+    "pesanan terakhir": "last",
+    "item pertama": "first",
+    "item terakhir": "last",
     "yang sebelumnya": "previous",
+    "yang terakhir": "last",
+    "yang barusan": "last",
     "yang pertama": "first",
+    "yang ketiga": "third",
     "yang kedua": "second",
+    "yang di atas": "first",
+    "yang tadi": "last",
 }
 
 VARIANT_KEYWORDS: tuple[str, ...] = (
@@ -139,7 +151,9 @@ class RuleParser:
 
     def _find_refs(self, tokens: list[str], taken: list[bool]) -> list[_Span]:
         spans: list[_Span] = []
-        for phrase, kind in REF_PHRASES.items():
+        for phrase, kind in sorted(
+            REF_PHRASES.items(), key=lambda kv: len(kv[0].split()), reverse=True
+        ):
             parts = phrase.split()
             width = len(parts)
             for i in range(len(tokens) - width + 1):
@@ -213,9 +227,11 @@ class RuleParser:
         taken = [False] * len(tokens)
 
         spans: list[_Span] = []
+        # Rujukan lebih dulu: frasa seperti "yang nomor satu tadi" mengandung
+        # "nomor satu", jadi kalau nomor dicari duluan rujukannya terpotong.
+        spans += self._find_refs(tokens, taken)
         spans += self._find_numbers(tokens, taken)  # "nomor empat" sebelum angka lepas
         spans += self._find_menus(tokens, taken)
-        spans += self._find_refs(tokens, taken)
         spans += self._find_variants(tokens, taken)
         spans += self._find_quantities(tokens, taken)
         spans.sort(key=lambda s: s.start)

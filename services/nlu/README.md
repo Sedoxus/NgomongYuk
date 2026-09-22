@@ -1,8 +1,9 @@
 # services/nlu
 
 Natural Language Understanding untuk pemesanan drive-thru: **intent classification**
-+ **slot filling**. Sekarang berjalan dengan parser rule-based sebagai stub; model
-terlatih menyusul dan akan memakai kontrak yang sama.
+
+- **slot filling**. Sekarang berjalan dengan parser rule-based sebagai stub; model
+  terlatih menyusul dan akan memakai kontrak yang sama.
 
 ```bash
 python -m pip install -r requirements.txt
@@ -11,11 +12,11 @@ python -m uvicorn nlu.app:app --port 8002 --reload
 
 ## Endpoint
 
-| Endpoint       | Fungsi                                                      |
-| -------------- | ----------------------------------------------------------- |
-| `GET /health`  | `{ status, engine, menu_items }`                            |
-| `GET /labels`  | Daftar intent, slot, dan tag BIO — satu sumber untuk semua  |
-| `POST /parse`  | `{ text, session_id? }` → hasil parse                       |
+| Endpoint      | Fungsi                                                     |
+| ------------- | ---------------------------------------------------------- |
+| `GET /health` | `{ status, engine, menu_items }`                           |
+| `GET /labels` | Daftar intent, slot, dan tag BIO — satu sumber untuk semua |
+| `POST /parse` | `{ text, session_id? }` → hasil parse                      |
 
 ```jsonc
 // POST /parse  { "text": "saya pesan dua ayam crispy pedas" }
@@ -24,13 +25,20 @@ python -m uvicorn nlu.app:app --port 8002 --reload
   "confidence": 0.8,
   "slots": [
     { "type": "quantity", "value": 2, "score": 1.0, "start": 2, "end": 3 },
-    { "type": "menu", "value": "Ayam Crispy", "score": 1.0, "start": 3, "end": 5,
-      "display_number": 1, "menu_item_id": null },
-    { "type": "variant", "value": "pedas", "score": 1.0, "start": 5, "end": 6 }
+    {
+      "type": "menu",
+      "value": "Ayam Crispy",
+      "score": 1.0,
+      "start": 3,
+      "end": 5,
+      "display_number": 1,
+      "menu_item_id": null,
+    },
+    { "type": "variant", "value": "pedas", "score": 1.0, "start": 5, "end": 6 },
   ],
   "tags": ["O", "O", "B-quantity", "B-menu", "I-menu", "B-variant"],
   "needs_review": false,
-  "engine": "rules"
+  "engine": "rules",
 }
 ```
 
@@ -75,6 +83,10 @@ Variasi yang dibangkitkan:
 - **Noise ASR** (`--noise-rate`) — salah dengar yang khas ("pedas"→"pedes",
   "empat"→"hempat"), kata terpotong, satu kata pengisi hilang.
 - **Cara menyebut menu** — nama resmi, alias, atau nomor ("nomor empat").
+- **Rujukan** (`--ref-rate`) — "yang tadi", "yang pertama tadi", "item terakhir".
+  Porsinya dijamin minimum karena hanya sebagian template memakainya; tanpa ini
+  slot `menu_ref` tenggelam (211 span dari 12.000 kalimat) dan model tidak
+  pernah punya cukup contoh untuk mempelajarinya.
 
 Hasil dibangkitkan ulang dari seed, jadi `data/generated/` tidak ikut di-commit.
 
@@ -90,14 +102,26 @@ python scripts/eval_rules.py --data data/generated/test.jsonl
 
 Hasil pada 12.000 kalimat (seed 42):
 
-| Metrik           | Nilai  |
-| ---------------- | ------ |
-| Intent accuracy  | 0,833  |
-| Slot F1          | 0,949  |
-| Exact match      | 0,794  |
-| Latensi          | 0,09 ms/kalimat |
+| Metrik          | Nilai           |
+| --------------- | --------------- |
+| Intent accuracy | 0,858           |
+| Slot F1         | 0,953           |
+| Exact match     | 0,808           |
+| Latensi         | 0,10 ms/kalimat |
+
+Per tipe slot:
+
+| Slot        | P     | R     | F1    | n   |
+| ----------- | ----- | ----- | ----- | --- |
+| menu        | 0,970 | 0,957 | 0,963 | 632 |
+| variant     | 0,979 | 0,958 | 0,968 | 191 |
+| menu_ref    | 0,994 | 0,898 | 0,944 | 187 |
+| quantity    | 0,957 | 0,930 | 0,943 | 556 |
+| menu_number | 0,947 | 0,889 | 0,917 | 81  |
 
 Angka ini jadi baseline pembanding model. Kelemahan yang terlihat dari matriks
 kesalahan: `add_order` vs `update_quantity` (sama-sama mengandung "tambah"/
 "jadi") dan `remove_item` vs `query_menu` — persis ambiguitas yang butuh
-konteks, sesuatu yang seharusnya bisa dipecahkan model.
+konteks, sesuatu yang seharusnya bisa dipecahkan model. Slot sudah tinggi
+karena nama menu memang mudah dicocokkan secara leksikal; ruang perbaikan
+model ada di intent.

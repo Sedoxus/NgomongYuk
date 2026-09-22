@@ -49,13 +49,21 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--noise-rate", type=float, default=0.35, help="porsi kalimat bernoise ASR")
     p.add_argument("--code-mix-rate", type=float, default=0.20)
+    p.add_argument(
+        "--ref-rate",
+        type=float,
+        default=0.35,
+        help="porsi template rujukan ('yang tadi') pada intent yang punya",
+    )
     p.add_argument("--out", type=Path, default=Path("data/generated"))
     p.add_argument("--menu", type=Path, default=None)
     args = p.parse_args()
 
     menu = load_menu(str(args.menu)) if args.menu else load_menu()
     gen = DatasetGenerator(menu, seed=args.seed)
-    samples = gen.generate(args.total, args.noise_rate, args.code_mix_rate)
+    samples = gen.generate(
+        args.total, args.noise_rate, args.code_mix_rate, args.ref_rate
+    )
 
     parts = split(samples, (0.8, 0.1, 0.1))
     for name, rows in parts.items():
@@ -67,11 +75,17 @@ def main() -> None:
         "seed": args.seed,
         "noise_rate": args.noise_rate,
         "code_mix_rate": args.code_mix_rate,
+        "ref_rate": args.ref_rate,
         "menu_items": len(menu),
         "intents": INTENTS,
         "bio_tags": BIO_TAGS,
         "counts": {k: len(v) for k, v in parts.items()},
         "intent_distribution": dict(Counter(s.intent for s in samples).most_common()),
+        "slot_distribution": dict(
+            Counter(
+                tag[2:] for s in samples for tag in s.tags if tag.startswith("B-")
+            ).most_common()
+        ),
         "noisy": sum(s.noisy for s in samples),
         "code_mixed": sum(s.code_mixed for s in samples),
     }
@@ -83,9 +97,12 @@ def main() -> None:
     print(f"  total      : {len(samples)} (diminta {args.total})")
     print(f"  split      : {meta['counts']}")
     print(f"  noise ASR  : {meta['noisy']}  campur kode: {meta['code_mixed']}")
-    print("  distribusi :")
+    print("  intent     :")
     for intent, count in meta["intent_distribution"].items():
         print(f"    {intent:<18} {count}")
+    print("  slot       :")
+    for slot, count in meta["slot_distribution"].items():
+        print(f"    {slot:<18} {count}")
 
 
 if __name__ == "__main__":
