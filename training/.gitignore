@@ -1,0 +1,7 @@
+runs/
+artifacts/
+data/
+__pycache__/
+*.pyc
+.venv/
+wandb/

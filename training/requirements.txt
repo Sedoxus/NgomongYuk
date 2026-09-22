@@ -1,0 +1,5 @@
+# Torch dipasang terpisah sesuai CUDA/CPU — lihat README.
+transformers>=4.48
+datasets>=3.0
+numpy>=1.26
+tqdm>=4.66
