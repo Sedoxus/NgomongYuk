@@ -197,8 +197,27 @@ class DatasetGenerator:
 
     # ----- API publik ----------------------------------------------------------
 
-    def sample(self, intent: str, noise_rate: float, code_mix_rate: float) -> Sample:
-        template = self.rng.choice(TEMPLATES[intent])
+    def _pick_template(self, intent: str, ref_rate: float) -> str:
+        """Pilih template, dengan porsi minimum untuk yang memakai rujukan.
+
+        Tanpa ini slot `menu_ref` tenggelam: hanya sebagian kecil template yang
+        memakainya, sehingga modelnya tidak pernah punya cukup contoh untuk
+        belajar "yang tadi" atau "yang pertama".
+        """
+        templates = TEMPLATES[intent]
+        with_ref = [t for t in templates if "{ref}" in t]
+        if with_ref and self.rng.random() < ref_rate:
+            return self.rng.choice(with_ref)
+        return self.rng.choice(templates)
+
+    def sample(
+        self,
+        intent: str,
+        noise_rate: float,
+        code_mix_rate: float,
+        ref_rate: float = 0.0,
+    ) -> Sample:
+        template = self._pick_template(intent, ref_rate)
         tokens, tags = self._to_bio(self._render(template))
 
         code_mixed = False
@@ -223,6 +242,7 @@ class DatasetGenerator:
         total: int,
         noise_rate: float = 0.35,
         code_mix_rate: float = 0.20,
+        ref_rate: float = 0.35,
         weights: dict[str, float] | None = None,
     ) -> list[Sample]:
         """Hasilkan `total` kalimat dengan distribusi intent sesuai bobot.
@@ -246,7 +266,7 @@ class DatasetGenerator:
             budget = quota * 40
             while produced < quota:
                 attempts += 1
-                s = self.sample(intent, noise_rate, code_mix_rate)
+                s = self.sample(intent, noise_rate, code_mix_rate, ref_rate)
                 if not s.tokens:
                     continue
                 exhausted = attempts > budget
