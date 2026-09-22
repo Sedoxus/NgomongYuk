@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
@@ -5,6 +6,10 @@ import { defineConfig } from 'vite';
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Baca file .env dari root monorepo (dua level naik dari apps/web),
+  // sehingga cukup satu .env terpusat untuk seluruh project.
+  // import.meta.dirname (bukan __dirname) sesuai config loader native Vite terbaru.
+  envDir: resolve(import.meta.dirname, '../..'),
   optimizeDeps: {
     // Paket workspace di-link, jadi Vite tidak otomatis pre-bundle-nya.
     // dist-nya CommonJS → harus lewat esbuild agar named export bisa dibaca browser.
