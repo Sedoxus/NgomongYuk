@@ -1,0 +1,103 @@
+# services/nlu
+
+Natural Language Understanding untuk pemesanan drive-thru: **intent classification**
++ **slot filling**. Sekarang berjalan dengan parser rule-based sebagai stub; model
+terlatih menyusul dan akan memakai kontrak yang sama.
+
+```bash
+python -m pip install -r requirements.txt
+python -m uvicorn nlu.app:app --port 8002 --reload
+```
+
+## Endpoint
+
+| Endpoint       | Fungsi                                                      |
+| -------------- | ----------------------------------------------------------- |
+| `GET /health`  | `{ status, engine, menu_items }`                            |
+| `GET /labels`  | Daftar intent, slot, dan tag BIO — satu sumber untuk semua  |
+| `POST /parse`  | `{ text, session_id? }` → hasil parse                       |
+
+```jsonc
+// POST /parse  { "text": "saya pesan dua ayam crispy pedas" }
+{
+  "intent": "add_order",
+  "confidence": 0.8,
+  "slots": [
+    { "type": "quantity", "value": 2, "score": 1.0, "start": 2, "end": 3 },
+    { "type": "menu", "value": "Ayam Crispy", "score": 1.0, "start": 3, "end": 5,
+      "display_number": 1, "menu_item_id": null },
+    { "type": "variant", "value": "pedas", "score": 1.0, "start": 5, "end": 6 }
+  ],
+  "tags": ["O", "O", "B-quantity", "B-menu", "I-menu", "B-variant"],
+  "needs_review": false,
+  "engine": "rules"
+}
+```
+
+`start`/`end` adalah indeks token (`tokens` ikut dikirim), jadi backend bisa
+menyorot bagian kalimat yang jadi dasar keputusan. `menu_item_id` masih `null`
+sampai service ini membaca menu langsung dari API; `display_number` sudah cukup
+untuk mencari item di database.
+
+Backend memakai `intent` sebagai gerbang: intent transaksional langsung ke tool
+pemesanan, `recommendation`/`other` diteruskan ke LLM. `needs_review: true`
+berarti confidence rendah atau nama menu cocok secara samar — sebaiknya AI
+mengonfirmasi ulang ke pelanggan.
+
+## Label
+
+12 intent (`greeting, query_menu, recommendation, add_order, remove_item,
+update_quantity, update_variant, order_summary, confirm_order, cancel_order,
+repeat, other`) dan 5 tipe slot (`menu, quantity, variant, menu_number,
+menu_ref`) dalam format BIO. Definisinya di `nlu/labels.py`.
+
+## Menu
+
+`data/menu.json` adalah cermin tabel `menu_items` — nomor, nama, alias, dan
+varian harus persis sama dengan database, karena "nomor empat" wajib berarti
+barang yang sama di menu board, OCB, dan dapur. Kalau menu di `seed.ts` berubah,
+file ini ikut diperbarui.
+
+## Dataset
+
+```bash
+python scripts/generate_dataset.py --total 12000 --out data/generated
+```
+
+Menghasilkan `train/val/test.jsonl` (80/10/10, stratified per intent) plus
+`meta.json`. Tiap baris: `text`, `tokens`, `intent`, `tags`, `noisy`,
+`code_mixed`.
+
+Variasi yang dibangkitkan:
+
+- **Ragam lisan** — "nggak jadi", "dong", "aja", bukan bahasa tulis baku.
+- **Campur kode** (`--code-mix-rate`) — "i want two krispi", "no ice".
+- **Noise ASR** (`--noise-rate`) — salah dengar yang khas ("pedas"→"pedes",
+  "empat"→"hempat"), kata terpotong, satu kata pengisi hilang.
+- **Cara menyebut menu** — nama resmi, alias, atau nomor ("nomor empat").
+
+Hasil dibangkitkan ulang dari seed, jadi `data/generated/` tidak ikut di-commit.
+
+Untuk laporan, dataset sintetis **tidak cukup**: siapkan 200–300 kalimat uji
+yang ditulis/diucapkan manusia sungguhan, supaya evaluasi tidak sekadar menguji
+template sendiri.
+
+## Baseline rule-based
+
+```bash
+python scripts/eval_rules.py --data data/generated/test.jsonl
+```
+
+Hasil pada 12.000 kalimat (seed 42):
+
+| Metrik           | Nilai  |
+| ---------------- | ------ |
+| Intent accuracy  | 0,833  |
+| Slot F1          | 0,949  |
+| Exact match      | 0,794  |
+| Latensi          | 0,09 ms/kalimat |
+
+Angka ini jadi baseline pembanding model. Kelemahan yang terlihat dari matriks
+kesalahan: `add_order` vs `update_quantity` (sama-sama mengandung "tambah"/
+"jadi") dan `remove_item` vs `query_menu` — persis ambiguitas yang butuh
+konteks, sesuatu yang seharusnya bisa dipecahkan model.

@@ -1,0 +1,59 @@
+{
+  "_comment": "Cermin dari menu_items di Supabase (sumber kebenaran: apps/api/prisma/seed.ts). Perbarui dengan scripts/sync_menu.py bila menu berubah.",
+  "items": [
+    {
+      "displayNumber": 1,
+      "name": "Ayam Crispy",
+      "category": "Makanan",
+      "priceRupiah": 18000,
+      "aliases": ["crispy", "krispi", "ayam krispi", "ayam goreng"],
+      "tags": ["gurih", "ringan"],
+      "variants": ["pedas", "original", "extra saus", "tanpa tulang"]
+    },
+    {
+      "displayNumber": 2,
+      "name": "Es Teh Manis",
+      "category": "Minuman",
+      "priceRupiah": 6000,
+      "aliases": ["es teh", "teh manis", "ice tea", "teh es"],
+      "tags": ["manis", "dingin"],
+      "variants": ["tanpa es", "less sugar", "dingin", "hangat"]
+    },
+    {
+      "displayNumber": 3,
+      "name": "Mango Yogurt",
+      "category": "Dessert",
+      "priceRupiah": 22000,
+      "aliases": ["yogurt mangga", "yogurt", "mango yoghurt"],
+      "tags": ["manis", "segar", "dingin"],
+      "variants": ["tanpa topping", "extra mangga"]
+    },
+    {
+      "displayNumber": 4,
+      "name": "Chocolate Sundae",
+      "category": "Dessert",
+      "priceRupiah": 20000,
+      "aliases": ["sundae cokelat", "es krim cokelat", "sundae", "es krim"],
+      "tags": ["manis", "dingin"],
+      "variants": ["extra saus", "tanpa kacang"]
+    },
+    {
+      "displayNumber": 5,
+      "name": "Strawberry Pie",
+      "category": "Dessert",
+      "priceRupiah": 19000,
+      "aliases": ["pai stroberi", "pie strawberry", "pai"],
+      "tags": ["manis"],
+      "variants": ["hangat"]
+    },
+    {
+      "displayNumber": 6,
+      "name": "Banana Smoothie",
+      "category": "Dessert",
+      "priceRupiah": 21000,
+      "aliases": ["smoothie pisang", "smoothie", "jus pisang"],
+      "tags": ["manis", "segar", "dingin"],
+      "variants": ["tanpa gula", "extra susu"]
+    }
+  ]
+}
