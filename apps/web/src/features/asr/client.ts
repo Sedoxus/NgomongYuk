@@ -71,9 +71,14 @@ export class AsrClient {
     this.handlers.onStateChange?.(state);
   }
 
-  private fail(message: string): void {
+  private fail(message: string, cause?: unknown): void {
+    // Sertakan penyebab aslinya: tanpa ini "gagal memuat" tidak bisa
+    // dibedakan antara file tidak ada, browser tidak mendukung, atau
+    // konteks tidak aman.
+    const detail = cause instanceof Error ? `${cause.name}: ${cause.message}` : undefined;
+    if (cause) console.error('[asr]', message, cause);
     this.setState('error');
-    this.handlers.onError?.(message);
+    this.handlers.onError?.(detail ? `${message} — ${detail}` : message);
     void this.stop();
   }
 
@@ -92,16 +97,34 @@ export class AsrClient {
           autoGainControl: true,
         },
       });
-    } catch {
-      this.fail('Izin mikrofon ditolak atau perangkat tidak tersedia');
+    } catch (err) {
+      this.fail('Izin mikrofon ditolak atau perangkat tidak tersedia', err);
       return;
     }
 
     try {
       this.context = new AudioContext();
+    } catch (err) {
+      this.fail('Browser tidak bisa membuka AudioContext', err);
+      return;
+    }
+
+    if (!this.context.audioWorklet) {
+      // Terjadi kalau halaman dibuka lewat http di alamat non-localhost:
+      // AudioWorklet hanya tersedia di konteks aman.
+      this.fail(
+        'AudioWorklet tidak tersedia — buka lewat localhost atau HTTPS, dan pakai browser berbasis Chromium/Firefox terbaru',
+      );
+      return;
+    }
+
+    try {
       await this.context.audioWorklet.addModule(WORKLET_URL);
-    } catch {
-      this.fail('Gagal memuat pemroses audio');
+    } catch (err) {
+      this.fail(
+        `Gagal memuat pemroses audio dari ${WORKLET_URL} — pastikan dev server web sedang jalan dan file public/worklets ada`,
+        err,
+      );
       return;
     }
 
