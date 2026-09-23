@@ -39,6 +39,19 @@ Sisanya ditandai sementara.
 akhir ucapan dan memicu hasil final. Cukup untuk kios yang mikrofonnya dekat
 mulut; untuk lingkungan bising ganti dengan Silero VAD.
 
+**Penangkal halusinasi.** Diberi audio hening, Whisper mengisinya dengan frasa
+dari data latihnya — dalam bahasa Indonesia hampir selalu "Terima kasih",
+warisan subtitle YouTube. Tiga lapis pencegahan:
+
+1. Audio baru ditranskripsi setelah terkumpul suara sepanjang
+   `ASR_MIN_SPEECH_MS`, jadi derau sesaat tidak memicu transkripsi kesunyian.
+2. Segmen dengan `no_speech_prob` di atas `ASR_NO_SPEECH_THRESHOLD` dibuang —
+   penilaian model itu sendiri bahwa potongan ini bukan ucapan.
+3. Frasa halusinasi yang khas disaring lewat daftar di `streaming.py`.
+
+Kalau ucapan pelan ikut terbuang, turunkan `ASR_VAD_THRESHOLD` (mis. `0.012`)
+atau `ASR_MIN_SPEECH_MS`.
+
 **Prompt menu.** Nama menu dan aliasnya dari `services/nlu/data/menu.json`
 dikirim sebagai `initial_prompt`. Whisper cenderung menulis nama produk
 sekenanya ("ayam krispi" → "ayam christy"); menyebut istilahnya lebih dulu
@@ -59,7 +72,10 @@ transkripsi tidak tumbuh seiring panjang percakapan.
 | `ASR_CHUNK_MS` | `600` | transkripsi ulang tiap sekian ms audio baru |
 | `ASR_WINDOW_SECONDS` | `12` | panjang jendela audio |
 | `ASR_SILENCE_MS` | `700` | hening sepanjang ini = ucapan selesai |
-| `ASR_VAD_THRESHOLD` | `0.012` | ambang energi RMS |
+| `ASR_VAD_THRESHOLD` | `0.02` | ambang energi RMS |
+| `ASR_MIN_SPEECH_MS` | `400` | suara minimum sebelum audio layak ditranskripsi |
+| `ASR_NO_SPEECH_THRESHOLD` | `0.5` | buang segmen yang model nilai bukan ucapan |
+| `ASR_LOG_PROB_THRESHOLD` | `-0.8` | buang segmen dengan keyakinan rendah |
 
 ## Uji tanpa browser
 

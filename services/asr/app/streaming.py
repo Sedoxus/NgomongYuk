@@ -19,6 +19,33 @@ import numpy as np
 from .config import SAMPLE_RATE, Settings
 
 
+#: Frasa yang rutin dikeluarkan Whisper saat diberi audio hening. Berasal dari
+#: subtitle YouTube di data latihnya, bukan dari suara pelanggan.
+HALLUCINATIONS: frozenset[str] = frozenset(
+    {
+        "terima kasih",
+        "terima kasih telah menonton",
+        "terima kasih sudah menonton",
+        "terima kasih banyak",
+        "terimakasih",
+        "thank you",
+        "thanks for watching",
+        "subscribe",
+        "sampai jumpa",
+        "jangan lupa subscribe",
+        "silakan berlangganan",
+        "amin",
+        "you",
+        "bye",
+    }
+)
+
+
+def is_hallucination(text: str) -> bool:
+    cleaned = text.strip().strip(".,!?").lower()
+    return cleaned in HALLUCINATIONS
+
+
 def _common_prefix(a: list[str], b: list[str]) -> list[str]:
     out: list[str] = []
     for x, y in zip(a, b):
@@ -55,7 +82,7 @@ class StreamingSession:
         self._previous: list[str] = []
         self._samples_since_decode = 0
         self._silence_samples = 0
-        self._speech_seen = False
+        self._speech_samples = 0
         self.first_audio_at: float | None = None
         self.last_audio_at: float | None = None
         self.decode_count = 0
@@ -75,7 +102,7 @@ class StreamingSession:
         # mulut. Untuk lingkungan bising, ganti dengan Silero VAD.
         rms = float(np.sqrt(np.mean(pcm**2))) if len(pcm) else 0.0
         if rms >= self.settings.vad_threshold:
-            self._speech_seen = True
+            self._speech_samples += len(pcm)
             self._silence_samples = 0
         else:
             self._silence_samples += len(pcm)
@@ -86,15 +113,29 @@ class StreamingSession:
             self.buffer = self.buffer[-max_samples:]
 
     @property
+    def has_speech(self) -> bool:
+        """Sudah ada suara cukup panjang untuk layak ditranskripsi.
+
+        Tanpa syarat ini, derau sesaat memicu transkripsi atas kesunyian, dan
+        Whisper mengisinya dengan halusinasi ("Terima kasih").
+        """
+        needed = int(self.settings.min_speech_ms / 1000 * SAMPLE_RATE)
+        return self._speech_samples >= needed
+
+    @property
     def should_decode(self) -> bool:
         needed = int(self.settings.chunk_ms / 1000 * SAMPLE_RATE)
-        return self._samples_since_decode >= needed and len(self.buffer) > 0
+        return (
+            self._samples_since_decode >= needed
+            and len(self.buffer) > 0
+            and self.has_speech
+        )
 
     @property
     def is_utterance_end(self) -> bool:
-        """Hening cukup lama setelah ada suara = ucapan selesai."""
+        """Hening cukup lama setelah ada suara sungguhan = ucapan selesai."""
         needed = int(self.settings.silence_ms / 1000 * SAMPLE_RATE)
-        return self._speech_seen and self._silence_samples >= needed
+        return self.has_speech and self._silence_samples >= needed
 
     # ----- transkripsi ---------------------------------------------------------
 
@@ -107,10 +148,18 @@ class StreamingSession:
             initial_prompt=self.settings.initial_prompt(),
             condition_on_previous_text=False,  # cegah teks lama merembet
             vad_filter=False,  # VAD ditangani di sini
+            no_speech_threshold=self.settings.no_speech_threshold,
+            log_prob_threshold=self.settings.log_prob_threshold,
         )
         words: list[str] = []
         for segment in segments:
-            words.extend(segment.text.split())
+            # Model menilai sendiri seberapa mungkin potongan ini bukan ucapan.
+            if getattr(segment, "no_speech_prob", 0.0) > self.settings.no_speech_threshold:
+                continue
+            text = segment.text.strip()
+            if is_hallucination(text):
+                continue
+            words.extend(text.split())
         self.decode_count += 1
         self.decode_seconds += time.perf_counter() - started
         return words
@@ -182,6 +231,6 @@ class StreamingSession:
         self._previous = []
         self._samples_since_decode = 0
         self._silence_samples = 0
-        self._speech_seen = False
+        self._speech_samples = 0
         self.first_audio_at = None
         self.last_audio_at = None

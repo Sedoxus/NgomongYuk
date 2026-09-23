@@ -50,7 +50,14 @@ class Settings:
     #: Hening selama ini menandai akhir ucapan.
     silence_ms: int = int(os.getenv("ASR_SILENCE_MS", "700"))
     #: Ambang energi RMS untuk mendeteksi suara (0-1).
-    vad_threshold: float = float(os.getenv("ASR_VAD_THRESHOLD", "0.012"))
+    vad_threshold: float = float(os.getenv("ASR_VAD_THRESHOLD", "0.02"))
+    #: Suara harus terkumpul sepanjang ini sebelum audio layak ditranskripsi.
+    #: Mencegah derau sesaat memicu transkripsi atas kesunyian.
+    min_speech_ms: int = int(os.getenv("ASR_MIN_SPEECH_MS", "400"))
+    #: Segmen dengan no_speech_prob di atas ini dibuang.
+    no_speech_threshold: float = float(os.getenv("ASR_NO_SPEECH_THRESHOLD", "0.5"))
+    #: Segmen dengan rata-rata log-probabilitas di bawah ini dianggap sampah.
+    log_prob_threshold: float = float(os.getenv("ASR_LOG_PROB_THRESHOLD", "-0.8"))
 
     menu_terms: list[str] = field(default_factory=_menu_terms)
 
