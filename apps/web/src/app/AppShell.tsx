@@ -5,7 +5,6 @@ const links = [
   { to: '/order', label: 'Order (OCB)' },
   { to: '/menu', label: 'Menu Board' },
   { to: '/kitchen', label: 'Kitchen' },
-  { to: '/mic', label: 'Uji Mikrofon' },
 ];
 
 export function AppShell() {

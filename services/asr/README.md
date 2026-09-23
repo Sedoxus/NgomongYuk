@@ -13,15 +13,14 @@ pip install torch --index-url https://download.pytorch.org/whl/cu124  # GPU
 python -m uvicorn app.main:app --port 8001
 ```
 
-## Protokol `/ws/asr`
+## Protokol `/ws/transcribe`
 
-| Arah | Isi |
-| --- | --- |
-| klien → server | frame biner **PCM16 little-endian, mono, 16 kHz** |
-| klien → server | `{"type":"end"}` akhiri ucapan · `{"type":"reset"}` buang buffer |
-| server → klien | `{"type":"ready","sample_rate":16000,"format":"pcm_s16le_mono"}` |
-| server → klien | `{"type":"partial","committed":"…","pending":"…","text":"…"}` |
-| server → klien | `{"type":"final","text":"…","tail_latency_ms":…}` |
+| Arah           | Isi                                                                          |
+| -------------- | ---------------------------------------------------------------------------- |
+| klien → server | frame biner **PCM16 little-endian, mono, 16 kHz**                            |
+| server → klien | `{"type":"status","status":"processing"\|"idle"}`                            |
+| server → klien | `{"type":"partial","text":"…","committed":"…","pending":"…","latency_ms":…}` |
+| server → klien | `{"type":"final","text":"…","committed":"…","pending":"","latency_ms":…}`    |
 
 `committed` adalah teks yang **tidak akan berubah lagi**; `pending` masih bisa
 berubah. OCB sebaiknya menampilkan `committed` dengan warna normal dan
@@ -57,51 +56,38 @@ dikirim sebagai `initial_prompt`. Whisper cenderung menulis nama produk
 sekenanya ("ayam krispi" → "ayam christy"); menyebut istilahnya lebih dulu
 menggeser bias itu tanpa melatih ulang model.
 
-**Jendela bergerak.** Buffer dipotong pada `ASR_WINDOW_SECONDS` supaya biaya
-transkripsi tidak tumbuh seiring panjang percakapan.
+**Dua model.** Pratinjau saat pelanggan masih bicara memakai model cepat
+(`base`); hasil akhir setelah berhenti memakai model akurat (`small`). Jadi
+layar tetap responsif tanpa mengorbankan ketepatan hasil yang dipakai.
+
+**Antrean job.** Inferensi berjalan di thread terpisah lewat `asyncio.to_thread`
+supaya event loop tidak terblokir, dan job partial yang sudah basi dibuang —
+kalau decode lebih lambat daripada audio masuk, yang menumpuk dibuang, bukan
+diproses semua.
 
 ## Setelan
 
-| Env | Bawaan | Arti |
-| --- | --- | --- |
-| `ASR_MODEL` | `small` | `tiny`/`base`/`small`/`medium`/`large-v3` |
-| `ASR_DEVICE` | `auto` | `cuda` / `cpu` |
-| `ASR_COMPUTE_TYPE` | otomatis | `float16` di GPU, `int8` di CPU |
-| `ASR_LANGUAGE` | `id` | |
-| `ASR_BEAM_SIZE` | `1` | naikkan untuk akurasi, turunkan untuk kecepatan |
-| `ASR_CHUNK_MS` | `600` | transkripsi ulang tiap sekian ms audio baru |
-| `ASR_WINDOW_SECONDS` | `12` | panjang jendela audio |
-| `ASR_SILENCE_MS` | `700` | hening sepanjang ini = ucapan selesai |
-| `ASR_VAD_THRESHOLD` | `0.02` | ambang energi RMS |
-| `ASR_MIN_SPEECH_MS` | `400` | suara minimum sebelum audio layak ditranskripsi |
-| `ASR_NO_SPEECH_THRESHOLD` | `0.5` | buang segmen yang model nilai bukan ucapan |
-| `ASR_LOG_PROB_THRESHOLD` | `-0.8` | buang segmen dengan keyakinan rendah |
+| Env                       | Bawaan   | Arti                                       |
+| ------------------------- | -------- | ------------------------------------------ |
+| `ASR_PARTIAL_MODEL`       | `base`   | model pratinjau (cepat)                    |
+| `ASR_FINAL_MODEL`         | `small`  | model hasil akhir (akurat)                 |
+| `ASR_DEVICE`              | `cpu`    | set `cuda` untuk GPU — jauh lebih cepat    |
+| `ASR_COMPUTE_TYPE`        | otomatis | `float16` di GPU, `int8` di CPU            |
+| `ASR_CPU_THREADS`         | `0`      | 0 = biar ctranslate2 yang menentukan       |
+| `ASR_NO_SPEECH_THRESHOLD` | `0.5`    | buang segmen yang model nilai bukan ucapan |
+| `ASR_MENU_PROMPT`         | `1`      | `0` untuk mematikan prompt menu            |
 
-## Uji tanpa browser
+## Tes
 
 ```bash
-python scripts/stream_file.py rekaman.wav
+python -m pytest tests -q
 ```
 
-Mengirim WAV seolah-olah mikrofon (potongan 100 ms, tempo waktu nyata) dan
-mencetak tiap pembaruan beserta waktunya — dipakai untuk mengukur latensi dan
-memeriksa perilaku streaming.
+## Catatan
 
-## Hasil sementara
+Angka latensi bergantung besar pada `ASR_DEVICE`. Di CPU, model `small` untuk
+hasil akhir bisa memakan beberapa detik; di GPU jauh lebih cepat.
 
-Model `small`, RTX 3060 Laptop (float16), audio 6,1 detik:
-
-| Ukuran | Nilai |
-| --- | --- |
-| Jeda setelah berhenti bicara | **350 ms** |
-| Rata-rata sekali transkripsi | 277 ms (untuk 600 ms audio baru) |
-| Real-time factor decode | ~0,46 |
-
-RTF di bawah 1 berarti transkripsi lebih cepat daripada orang bicara — syarat
-mutlak agar streaming tidak tertinggal.
-
-**Belum ada angka WER.** Uji di atas memakai suara TTS bahasa Inggris yang
-melafalkan kalimat Indonesia (satu-satunya suara yang tersedia di mesin uji),
-jadi hanya membuktikan mekanismenya jalan — bukan akurasinya. WER sungguhan
-membutuhkan rekaman manusia; untuk matkul Speech Recognition tetap perlu
-5 penutur dengan transkrip acuan.
+**Belum ada angka WER.** Untuk matkul Speech Recognition tetap perlu rekaman
+5 penutur dengan transkrip acuan — uji dengan suara TTS hanya membuktikan
+mekanismenya jalan, bukan akurasinya.

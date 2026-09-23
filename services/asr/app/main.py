@@ -9,6 +9,7 @@ import numpy as np
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from faster_whisper import WhisperModel
 
+from .quality import TranscriptStabilizer, initial_prompt, is_hallucination
 from .streaming import (
     AudioAccumulator,
     LatestTranscriptionQueue,
@@ -30,11 +31,16 @@ CPU_THREADS = int(os.getenv("ASR_CPU_THREADS", "0"))
 PARTIAL_MODEL_SIZE = os.getenv("ASR_PARTIAL_MODEL", "base")
 FINAL_MODEL_SIZE = os.getenv("ASR_FINAL_MODEL", "small")
 
+# Bawaan tetap CPU/int8 supaya jalan di mesin mana pun; set ASR_DEVICE=cuda
+# untuk memakai GPU (jauh lebih cepat, terutama untuk model final).
+DEVICE = os.getenv("ASR_DEVICE", "cpu")
+COMPUTE_TYPE = os.getenv("ASR_COMPUTE_TYPE", "float16" if DEVICE == "cuda" else "int8")
+
 partial_model = WhisperModel(
-    PARTIAL_MODEL_SIZE, device="cpu", compute_type="int8", cpu_threads=CPU_THREADS
+    PARTIAL_MODEL_SIZE, device=DEVICE, compute_type=COMPUTE_TYPE, cpu_threads=CPU_THREADS
 )
 final_model = WhisperModel(
-    FINAL_MODEL_SIZE, device="cpu", compute_type="int8", cpu_threads=CPU_THREADS
+    FINAL_MODEL_SIZE, device=DEVICE, compute_type=COMPUTE_TYPE, cpu_threads=CPU_THREADS
 )
 model_lock = asyncio.Lock()
 
@@ -45,6 +51,8 @@ PARTIAL_WINDOW_SEC = 3
 # 128 sample sebelumnya. Threshold 0.01 mencegah noise ruangan memicu partial.
 SILENCE_THRESHOLD = 0.01
 SILENCE_DURATION_SEC = 0.7
+#: Segmen dengan no_speech_prob di atas ini dibuang sebelum dipakai.
+NO_SPEECH_THRESHOLD = float(os.getenv("ASR_NO_SPEECH_THRESHOLD", "0.5"))
 
 
 def should_enqueue_transcription(total_samples: int, has_speech: bool) -> bool:
@@ -59,8 +67,24 @@ def transcribe_buffer(audio: np.ndarray, beam_size: int = 5, *, final: bool = Tr
         language="id",
         beam_size=beam_size,
         vad_filter=True,
+        # Sebut kosakata menu lebih dulu: tanpa ini nama produk ditulis
+        # sekenanya karena jarang muncul di data latih Whisper.
+        initial_prompt=initial_prompt(),
+        no_speech_threshold=NO_SPEECH_THRESHOLD,
     )
-    return "".join(segment.text for segment in segments).strip()
+    kept: list[str] = []
+    for segment in segments:
+        # Penilaian model sendiri bahwa potongan ini kemungkinan bukan ucapan.
+        if getattr(segment, "no_speech_prob", 0.0) > NO_SPEECH_THRESHOLD:
+            continue
+        text = segment.text.strip()
+        # Diberi audio hening, Whisper mengisinya dengan frasa dari subtitle
+        # YouTube di data latihnya — dalam bahasa Indonesia hampir selalu
+        # "Terima kasih".
+        if is_hallucination(text):
+            continue
+        kept.append(text)
+    return " ".join(kept).strip()
 
 
 async def transcription_worker(
@@ -68,6 +92,7 @@ async def transcription_worker(
     jobs: LatestTranscriptionQueue,
     transcriber_override: Callable[[np.ndarray, int], str] | None = None,
 ) -> None:
+    stabilizer = TranscriptStabilizer()
     while True:
         job = await jobs.get()
         if jobs.is_obsolete(job):
@@ -99,10 +124,21 @@ async def transcription_worker(
             await websocket.send_json({"type": "status", "status": "idle"})
             continue
 
+        # LocalAgreement-2: sebuah kata dianggap final setelah dua transkripsi
+        # berturut-turut sepakat. Tanpa ini layar menulis ulang dirinya sendiri
+        # selama pelanggan masih bicara.
+        if is_final:
+            committed, pending = text, ""
+            stabilizer.reset()
+        else:
+            committed, pending = stabilizer.update(text, job.utterance_id)
+
         await websocket.send_json(
             {
                 "type": job.kind,
                 "text": text,
+                "committed": committed,
+                "pending": pending,
                 "latency_ms": latency_ms,
             }
         )
