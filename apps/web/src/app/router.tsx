@@ -3,6 +3,7 @@ import { AppShell } from './AppShell';
 import { MenuPage } from '../pages/MenuPage';
 import { OrderPage } from '../pages/OrderPage';
 import { KitchenPage } from '../pages/KitchenPage';
+import { MicPage } from '../pages/MicPage';
 
 export const router = createBrowserRouter([
   {
@@ -12,6 +13,7 @@ export const router = createBrowserRouter([
       { path: '/menu', element: <MenuPage /> },
       { path: '/order', element: <OrderPage /> },
       { path: '/kitchen', element: <KitchenPage /> },
+      { path: '/mic', element: <MicPage /> },
     ],
   },
 ]);

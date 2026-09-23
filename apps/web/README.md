@@ -12,6 +12,41 @@ Frontend kiosk NgomongYuk — Vite + React 19 + TypeScript + Tailwind v4.
 - Dev server: port 3000, `/api/*` di-proxy ke NestJS (`VITE_API_URL`, default `http://localhost:3001`).
 - Audio ASR dikirim **langsung** ke `services/asr` lewat WebSocket (`VITE_ASR_WS_URL`), tidak lewat API.
 
+## Mikrofon → ASR (`/mic`)
+
+`src/features/asr/` mengirim audio mikrofon **langsung** ke `services/asr`
+lewat WebSocket, tidak lewat NestJS — supaya tidak ada hop tambahan pada jalur
+yang paling sensitif terhadap jeda.
+
+```
+mikrofon → AudioWorklet (PCM16 16 kHz mono) → ws://…/ws/asr → partial/final
+```
+
+| Bagian                            | Isi                                                      |
+| --------------------------------- | -------------------------------------------------------- |
+| `public/worklets/pcm-recorder.js` | AudioWorklet: resample ke 16 kHz + ubah ke PCM16         |
+| `features/asr/client.ts`          | izin mikrofon, WebSocket, siklus hidup                   |
+| `features/asr/useAsr.ts`          | hook React: `committed`, `pending`, `level`, `lastFinal` |
+| `pages/MicPage.tsx`               | halaman uji di `/mic` (bukan layar pelanggan)            |
+
+Pemakaian:
+
+```tsx
+const { state, committed, pending, level, start, stop } = useAsr({
+  onFinal: (r) => kirimKeParse(r.text),
+});
+```
+
+`committed` sudah **tidak akan berubah**; `pending` masih bisa berubah — OCB
+sebaiknya menampilkan `committed` dengan warna normal dan `pending` lebih
+redup, supaya layar tidak berkedip saat pelanggan bicara.
+
+AudioWorklet dipakai (bukan `ScriptProcessorNode` yang deprecated) karena
+berjalan di thread audio terpisah: render UI tidak akan memutus audio.
+
+Alamat WebSocket dari `VITE_ASR_WS_URL`, bawaan `ws://<host>:8001/ws/asr`.
+Mikrofon hanya bisa diakses lewat `localhost` atau HTTPS.
+
 ## Kitchen Display (`/kitchen`)
 
 Layar dapur gaya KDS/KVS: **hanya tampilan**, tidak ada tombol di layar.
