@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from .labels import BIO_TAGS, INTENTS, SLOT_TYPES
 from .menu import load_menu
@@ -21,6 +22,15 @@ from .schemas import ParseRequest, ParseResponse
 log = logging.getLogger("nlu")
 
 app = FastAPI(title="NgomongYuk NLU", version="0.2.0")
+
+# Browser memanggil service ini langsung dari halaman kios (port berbeda),
+# jadi CORS harus dibuka. Batasi lewat NLU_CORS_ORIGINS saat dipasang di lapangan.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=os.getenv("NLU_CORS_ORIGINS", "*").split(","),
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
 
 menu = load_menu()
 
