@@ -21,14 +21,22 @@
     "dev:api": "npm run start:dev --workspace=@ngomongyuk/api",
     "typecheck": "npm run typecheck --workspace=@ngomongyuk/contracts && npm run typecheck --workspace=@ngomongyuk/web && npm exec --workspace=@ngomongyuk/api -- tsc --noEmit",
     "setup": "npm install && npm run build:contracts && npm exec --workspace=@ngomongyuk/api -- prisma generate",
-    "lint": "npm run lint --workspace=@ngomongyuk/web && npm exec --workspace=@ngomongyuk/api -- eslint \"{src,apps,libs,test}/**/*.ts\"",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,mjs,cjs,json,md}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,mjs,cjs,json,md}\"",
     "test": "npm run test --workspaces --if-present"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.0",
     "concurrently": "^10.0.5",
-    "prettier": "^3.9.7"
+    "eslint": "^9.39.0",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "eslint-plugin-react-refresh": "^0.4.26",
+    "globals": "^16.5.0",
+    "prettier": "^3.9.7",
+    "typescript-eslint": "^8.50.0"
   },
   "repository": {
     "type": "git",

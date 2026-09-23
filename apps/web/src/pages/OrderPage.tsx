@@ -1,164 +1,198 @@
-import React from 'react';
-
-// Structured Menu Data for easy maintenance
-const menuCategories = [
-  {
-    category: 'AYAM & UTAMA',
-    items: [
-      { id: 1, name: '1 pc Ayam Goreng', price: 18000, img: 'https://images.unsplash.com/photo-1626082927389-6cd097cdc6ec?auto=format&fit=crop&w=400&q=80' },
-      { id: 2, name: '2 pc Ayam Goreng', price: 32000, img: 'https://images.unsplash.com/photo-1569058242253-92a9c755a0ec?auto=format&fit=crop&w=400&q=80' },
-      { id: 3, name: 'Paket Nasi + Ayam', price: 25000, img: 'https://images.unsplash.com/photo-1604908176997-125f25cc6f3d?auto=format&fit=crop&w=400&q=80' },
-    ]
-  },
-  {
-    category: 'BURGER',
-    items: [
-      { id: 4, name: 'Cheeseburger', price: 28000, img: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=400&q=80' },
-      { id: 5, name: 'Beef Burger Deluxe', price: 35000, img: 'https://images.unsplash.com/photo-1586190848861-99aa4a171e90?auto=format&fit=crop&w=400&q=80' },
-      { id: 6, name: 'Chicken Burger', price: 26000, img: 'https://images.unsplash.com/photo-1615297928064-24977384d0da?auto=format&fit=crop&w=400&q=80' },
-    ]
-  },
-  {
-    category: 'SNACK & SIDES',
-    items: [
-      { id: 7, name: 'Chicken Nugget (6pc)', price: 18000, stockWarning: 'Sisa 2', img: 'https://images.unsplash.com/photo-1562967914-608f82629710?auto=format&fit=crop&w=400&q=80' },
-      { id: 8, name: 'French Fries', price: 15000, img: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?auto=format&fit=crop&w=400&q=80' },
-    ]
-  },
-  {
-    category: 'MINUMAN & REFRESHMENT',
-    items: [
-      { id: 9, name: 'Coca-Cola', price: 10000, img: 'https://images.unsplash.com/photo-1622483767028-3f66f32aef97?auto=format&fit=crop&w=400&q=80' },
-      { id: 10, name: 'Fanta Orange', price: 10000, img: 'https://images.unsplash.com/photo-1624517452488-04869289c4ca?auto=format&fit=crop&w=400&q=80' },
-      { id: 11, name: 'Ice Lemon Tea', price: 12000, img: 'https://images.unsplash.com/photo-1556679343-c7306c1976bc?auto=format&fit=crop&w=400&q=80' },
-      { id: 12, name: 'Air Mineral', price: 6000, img: 'https://images.unsplash.com/photo-1548839140-29a749e1bc4e?auto=format&fit=crop&w=400&q=80' },
-    ]
-  }
-];
+import { useAsrStream } from '../features/voice/useAsrStream';
 
 export function OrderPage() {
-  const mockCart = [
-    { id: 2, qty: 2, name: 'Ayam 2 pc', note: 'pedas', price: 64000 },
-    { id: 7, qty: 1, name: 'Chicken Nugget (6pc)', note: 'Hanya tersisa 2', price: 18000, warning: true },
-    { id: 9, qty: 1, name: 'Coca-Cola', note: 'dingin', price: 10000 }
-  ];
+  const { state, partial, finals, isSpeaking, isProcessing, error, start, stop } = useAsrStream();
+  const isActive = state === 'listening' || state === 'connecting';
 
   return (
-    <div className="flex h-screen bg-gray-100 text-gray-800 font-sans">
-      
-      {/* LEFT PANE: MENU GRID */}
-      <div className="flex-1 p-6 overflow-y-auto space-y-8">
-        {menuCategories.map((group) => (
-          <section key={group.category}>
-            <h2 className="text-lg font-black text-gray-700 mb-4 tracking-wider uppercase border-b border-gray-200 pb-2">
-              {group.category}
-            </h2>
-            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
-              {group.items.map((item) => (
-                <div 
-                  key={item.id} 
-                  className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden relative flex flex-col hover:shadow-md hover:border-red-300 transition group"
-                >
-                  {/* Clean Badge Identification */}
-                  <span className="absolute top-2 left-2 z-10 bg-red-600 text-white text-xs font-black px-2.5 py-1 rounded-md shadow-md border border-red-700">
-                    No. {item.id}
-                  </span>
+    <div className="flex h-full flex-col items-center gap-5 overflow-y-auto p-4 sm:p-6">
+      <MenuOverview />
 
-                  {/* Menu Image */}
-                  <div className="w-full h-32 bg-gray-100 overflow-hidden">
-                    <img 
-                      src={item.img} 
-                      alt={item.name} 
-                      className="w-full h-full object-cover group-hover:scale-105 transition duration-300" 
-                    />
-                  </div>
+      <VoicePanel
+        state={state}
+        active={isActive}
+        speaking={isSpeaking}
+        processing={isProcessing}
+        partial={partial}
+        finals={finals}
+        error={error}
+        onToggle={() => (isActive ? void stop() : void start())}
+      />
+    </div>
+  );
+}
 
-                  {/* Card Body */}
-                  <div className="p-3.5 flex-1 flex flex-col justify-between">
-                    <div>
-                      <p className="font-bold text-gray-800 leading-snug">{item.name}</p>
-                      {item.stockWarning && (
-                        <div className="mt-1">
-                          <span className="text-[10px] text-orange-700 font-bold bg-orange-100 px-2 py-0.5 rounded border border-orange-200">
-                            {item.stockWarning}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                    <p className="text-sm font-extrabold text-red-600 mt-2">
-                      Rp {item.price.toLocaleString('id-ID')}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        ))}
+function MenuOverview() {
+  return (
+    <section className="w-full max-w-2xl rounded-xl border border-line bg-surface p-5 sm:p-6">
+      <h2 className="font-display text-xl font-medium tracking-wide text-brand">Menu Overview</h2>
+      <div className="mt-4 flex h-40 items-center justify-center rounded-lg border border-dashed border-line px-4 text-center text-sm text-ink-faint sm:h-48">
+        Daftar menu tampil di sini
+      </div>
+    </section>
+  );
+}
+
+function VoicePanel({
+  state,
+  active,
+  speaking,
+  processing,
+  partial,
+  finals,
+  error,
+  onToggle,
+}: {
+  state: string;
+  active: boolean;
+  speaking: boolean;
+  processing: boolean;
+  partial: string;
+  finals: string[];
+  error: string | null;
+  onToggle: () => void;
+}) {
+  const status = error
+    ? 'Terjadi gangguan'
+    : state === 'connecting'
+      ? 'Menyambungkan mikrofon'
+      : speaking
+        ? 'Suara terdeteksi'
+        : processing
+          ? 'Memproses ucapan'
+          : active
+            ? 'Siap mendengarkan'
+            : 'Tekan untuk mulai';
+
+  return (
+    <section className="grid w-full max-w-2xl overflow-hidden rounded-xl border border-line bg-surface md:grid-cols-[220px_1fr]">
+      <div className="flex flex-col items-center justify-center px-6 py-7 text-center">
+        <h2 className="font-display text-xl font-medium tracking-wide text-ink">
+          Pesan dengan suara
+        </h2>
+        <p className="mt-1 min-h-5 text-sm text-ink-muted" aria-live="polite">
+          {status}
+        </p>
+
+        <MicButton active={active} speaking={speaking} onClick={onToggle} />
+
+        <p className="mt-3 text-xs leading-5 text-ink-faint">
+          {active ? 'Tekan lagi untuk berhenti' : 'Ucapan sebelumnya tetap tersimpan'}
+        </p>
       </div>
 
-      {/* RIGHT PANE: CART & ASR SUMMARY */}
-      <div className="w-96 bg-white border-l border-gray-200 flex flex-col shadow-2xl z-10">
-        
-        {/* Live ASR Status */}
-        <div className="p-4 border-b border-gray-200 bg-gray-50">
-          <div className="flex items-center text-red-600 font-bold mb-2 text-sm">
-            <span className="mr-2 animate-pulse text-xs">🔴</span> Live Voice Recognition
-          </div>
-          <div className="bg-white p-3 rounded-lg text-xs font-mono text-gray-700 border border-gray-200 shadow-inner">
-            "nomor dua dua, pedas, nomor tujuh satu, sama nomor sembilan..."
-          </div>
-        </div>
+      <TranscriptPanel
+        state={state}
+        partial={partial}
+        finals={finals}
+        processing={processing}
+        error={error}
+      />
+    </section>
+  );
+}
 
-        {/* Cart List */}
-        <div className="flex-1 overflow-y-auto p-4">
-          <h3 className="text-xs font-extrabold text-gray-400 mb-3 tracking-widest uppercase">
-            Ringkasan Pesanan
-          </h3>
-          
-          {mockCart.map((item) => (
-            <div 
-              key={item.id} 
-              className={`flex p-3 rounded-xl border mb-2.5 ${
-                item.warning ? 'bg-orange-50 border-orange-200' : 'bg-white border-gray-200 shadow-sm'
-              }`}
-            >
-               <span className="bg-red-600 text-white font-extrabold px-2 py-1 rounded-md h-fit mr-3 text-xs shadow-sm">
-                 No. {item.id}
-               </span>
-               <div className="flex-1">
-                 <p className="font-bold text-sm text-gray-800">{item.qty} × {item.name}</p>
-                 <p className="text-xs text-gray-500 mt-0.5">{item.note}</p>
-               </div>
-               <div className="font-extrabold text-sm text-gray-800">
-                 Rp {item.price.toLocaleString('id-ID')}
-               </div>
-            </div>
-          ))}
+function MicButton({
+  active,
+  speaking,
+  onClick,
+}: {
+  active: boolean;
+  speaking: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="voice-ring mt-5"
+      data-active={active}
+      data-speaking={active && speaking}
+      aria-label={active ? 'Berhenti mendengarkan' : 'Mulai mendengarkan'}
+      aria-pressed={active}
+      title={active ? 'Berhenti mendengarkan' : 'Mulai mendengarkan'}
+    >
+      <span className="voice-ring__inner" aria-hidden="true">
+        <svg
+          width="30"
+          height="30"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <rect x="9" y="3" width="6" height="11" rx="3" />
+          <path d="M5 11a7 7 0 0 0 14 0" />
+          <line x1="12" y1="18" x2="12" y2="21" />
+        </svg>
+      </span>
+    </button>
+  );
+}
 
-          {/* AI Feedback Prompt */}
-          <div className="mt-4 p-3 bg-red-50 text-red-800 text-xs rounded-xl border border-red-100 flex items-start gap-2">
-             <span className="font-bold text-red-600">AI:</span>
-             <span>Oke, nomor 2 dua pedas, nomor 7 satu, dan Coca-Cola. Ada tambahan lagi?</span>
-          </div>
-        </div>
+function TranscriptPanel({
+  state,
+  partial,
+  finals,
+  processing,
+  error,
+}: {
+  state: string;
+  partial: string;
+  finals: string[];
+  processing: boolean;
+  error: string | null;
+}) {
+  const hasTranscript = partial.length > 0 || finals.length > 0;
 
-        {/* Footer Actions */}
-        <div className="p-5 border-t border-gray-200 bg-gray-50">
-          <div className="flex justify-between items-end mb-4">
-            <span className="text-gray-500 font-bold text-sm">Total</span>
-            <span className="text-2xl font-black text-red-600">Rp 92.000</span>
-          </div>
-          <div className="flex gap-2">
-            <button className="flex-1 bg-red-600 text-white font-bold py-3 rounded-xl shadow-md hover:bg-red-700 active:scale-95 transition-all text-sm">
-              Konfirmasi & Kirim
-            </button>
-            <button className="px-4 bg-white border-2 border-gray-200 text-gray-700 rounded-xl shadow-sm font-bold hover:bg-gray-100 active:scale-95 transition-all text-xs">
-              Panggil<br/>Bantuan
-            </button>
-          </div>
+  return (
+    <div
+      className="min-h-64 border-t border-line px-5 py-6 md:border-t-0 md:border-l md:px-6"
+      aria-live="polite"
+    >
+      <h3 className="font-display text-lg font-medium tracking-wide text-ink">Yang kami dengar</h3>
+
+      {error ? (
+        <p className="mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm leading-6 text-brand">{error}</p>
+      ) : hasTranscript ? (
+        <div className="mt-4 space-y-3">
+          {finals.map((text, index) => {
+            const distanceFromLatest = finals.length - index - 1;
+            const tone =
+              distanceFromLatest === 0
+                ? 'text-ink'
+                : distanceFromLatest === 1
+                  ? 'text-ink-muted'
+                  : 'text-ink-faint';
+
+            return (
+              <p key={`${index}-${text}`} className={`text-sm leading-6 ${tone}`}>
+                {text}
+              </p>
+            );
+          })}
+
+          {partial && (
+            <p className="rounded-lg border border-listening/20 bg-listening-soft px-4 py-3 text-sm leading-6 text-listening-dark">
+              {partial}
+            </p>
+          )}
+
+          <p className="min-h-6 pt-1 text-sm text-ink-faint" aria-live="polite">
+            {processing && !partial ? 'Sedang memproses ucapan terbaru...' : '\u00a0'}
+          </p>
         </div>
-        
-      </div>
+      ) : (
+        <div className="mt-5 flex min-h-36 items-center justify-center rounded-lg border border-dashed border-line px-6 text-center text-sm leading-6 text-ink-faint">
+          {state === 'connecting'
+            ? 'Menyiapkan mikrofon...'
+            : state === 'listening'
+              ? 'Silakan sebutkan pesanan Anda.'
+              : 'Hasil ucapan dan riwayat singkat akan tampil di sini.'}
+        </div>
+      )}
     </div>
   );
 }
