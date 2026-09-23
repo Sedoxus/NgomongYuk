@@ -1,10 +1,15 @@
 """FastAPI service NLU.
 
-Sekarang memakai RuleParser; saat model intent+slot siap, cukup ganti objek
-`parser` tanpa mengubah kontrak yang sudah dipakai NestJS.
+Memakai model terlatih bila `NLU_MODEL_DIR` menunjuk ke folder hasil ekspor;
+kalau tidak, jatuh ke parser rule-based. Kontrak /parse sama untuk keduanya,
+jadi backend tidak perlu diubah saat model dipasang atau dilepas.
 """
 
 from __future__ import annotations
+
+import logging
+import os
+from pathlib import Path
 
 from fastapi import FastAPI
 
@@ -13,15 +18,44 @@ from .menu import load_menu
 from .rules import RuleParser
 from .schemas import ParseRequest, ParseResponse
 
-app = FastAPI(title="NgomongYuk NLU", version="0.1.0")
+log = logging.getLogger("nlu")
+
+app = FastAPI(title="NgomongYuk NLU", version="0.2.0")
 
 menu = load_menu()
-parser = RuleParser(menu)
+
+
+def _build_parser():
+    """Pilih model kalau ada, selain itu pakai aturan."""
+    model_dir = os.getenv("NLU_MODEL_DIR")
+    if not model_dir:
+        return RuleParser(menu)
+    path = Path(model_dir)
+    if not (path / "labels.json").exists():
+        log.warning("NLU_MODEL_DIR=%s tidak berisi model; memakai rule-based", model_dir)
+        return RuleParser(menu)
+    try:
+        from .model_parser import ModelParser
+
+        parser = ModelParser(path, menu)
+        log.info("Model dimuat dari %s", model_dir)
+        return parser
+    except ImportError as err:  # torch/transformers belum dipasang
+        log.warning("Tidak bisa memuat model (%s); memakai rule-based", err)
+        return RuleParser(menu)
+
+
+parser = _build_parser()
 
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "engine": parser.engine, "menu_items": len(menu)}
+    return {
+        "status": "ok",
+        "engine": parser.engine,
+        "menu_items": len(menu),
+        "model": getattr(parser, "card", {}).get("base_model"),
+    }
 
 
 @app.get("/labels")

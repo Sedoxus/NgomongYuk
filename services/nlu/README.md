@@ -10,6 +10,33 @@ python -m pip install -r requirements.txt
 python -m uvicorn nlu.app:app --port 8002 --reload
 ```
 
+## Memakai model terlatih
+
+Secara bawaan service ini memakai parser rule-based. Untuk memakai model hasil
+training, arahkan `NLU_MODEL_DIR` ke folder hasil `training/src/export.py`:
+
+```bash
+pip install transformers
+pip install torch --index-url https://download.pytorch.org/whl/cpu   # atau cu124 untuk GPU
+
+NLU_MODEL_DIR=/path/ke/nlu-model python -m uvicorn nlu.app:app --port 8002
+```
+
+`GET /health` memberitahu mana yang sedang aktif:
+
+```jsonc
+{ "status": "ok", "engine": "model", "menu_items": 6, "model": "indobenchmark/indobert-base-p1" }
+```
+
+Kalau folder tidak ada atau `torch`/`transformers` belum dipasang, service tetap
+hidup dengan parser rule-based — jadi backend tidak pernah kehilangan `/parse`.
+Bentuk responsnya identik; yang berbeda hanya `engine` dan `confidence` (model
+memberi peluang softmax sungguhan, aturan memberi nilai tetap).
+
+Isi folder model: `encoder/`, `heads.pt`, `tokenizer/`, `labels.json`,
+`model_card.json`. Ukurannya ~476 MB untuk IndoBERT, jadi tidak disimpan di
+git — ambil dari rilis atau minta ke pemilik repo.
+
 ## Endpoint
 
 | Endpoint      | Fungsi                                                     |
