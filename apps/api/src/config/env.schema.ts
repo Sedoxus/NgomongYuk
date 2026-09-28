@@ -8,11 +8,34 @@ import { z } from 'zod';
  */
 export const ENV_FILE_PATH = resolve(__dirname, '..', '..', '..', '..', '..', '.env');
 
+const postgresUrl = z.url().refine((value) => {
+  const url = new URL(value);
+  return ['postgres:', 'postgresql:'].includes(url.protocol) && Boolean(url.hostname);
+}, 'must be a postgres:// or postgresql:// url with a host');
+
+const redisUrl = z.url().refine((value) => {
+  const url = new URL(value);
+  return ['redis:', 'rediss:'].includes(url.protocol) && Boolean(url.hostname);
+}, 'must be a redis:// or rediss:// url with a host');
+
+const httpUrl = z.url().refine((value) => {
+  const url = new URL(value);
+  return ['http:', 'https:'].includes(url.protocol) && Boolean(url.hostname);
+}, 'must be an http:// or https:// url with a host');
+
+const webOrigin = httpUrl.refine((value) => {
+  const url = new URL(value);
+  return url.pathname === '/' && !url.search && !url.hash;
+}, 'must be an origin without a path, query, or fragment');
+
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3001),
-  DATABASE_URL: z.string().startsWith('postgresql://', 'must be a postgresql:// url'),
-  DIRECT_URL: z.string().startsWith('postgresql://', 'must be a postgresql:// url'),
+  DATABASE_URL: postgresUrl,
+  DIRECT_URL: postgresUrl,
+  REDIS_URL: z.preprocess((value) => (value === '' ? undefined : value), redisUrl.optional()),
+  NLU_URL: httpUrl.default('http://localhost:8002'),
+  WEB_ORIGIN: webOrigin.default('http://localhost:3000'),
 });
 
 export type Env = z.infer<typeof envSchema>;
