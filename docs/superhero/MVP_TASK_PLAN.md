@@ -69,8 +69,8 @@ Proyek ini adalah satu sistem untuk **dua final project** sekaligus. Deliverable
 Ini keputusan final yang menutup ambiguitas lama. Dipakai konsisten di Task 02, 19, dan 23.
 
 - **Enum database `order_action_type`** (sesuai ERD, tidak berubah): `add_items`, `remove_item`, `update_quantity`, `update_note`, `confirm_order`. Istilah `update_item` **bukan** enum; hanya alias routing kasar yang backend pecah menjadi `update_quantity` atau `update_note` berdasarkan slot.
-- **Label intent NLU untuk IndoBERT** (satu model klasifikasi, dilatih sendiri): `greeting`, `query_menu`, `recommendation`, `open_question`, `add_order`, `remove_item`, `update_quantity`, `update_note`, `order_summary`, `confirm_order`, `cancel_order`, `repeat`, `contextual_followup`, plus fallback `unknown`.
-- **`recommendation` vs `open_question` dipisah** sebagai dua label DL: `recommendation` = user minta saran ("kasih rekomendasi dong"); `open_question` = user tanya properti menu atau basa-basi ("menu ini manis atau enggak?", "gw lagi suka yang manis-manis, ada apa ya?"). Dipisah agar per-class F1 dan confusion matrix lebih kaya untuk laporan DL. **Di backend keduanya di-route identik ke jalur LLM baca-saja**, jadi pemisahan ini murni soal label training, bukan arsitektur.
+- **Daftar 12 label intent NLU** untuk rule-based dan model: `greeting`, `query_menu`, `recommendation`, `add_order`, `remove_item`, `update_quantity`, `update_note`, `order_summary`, `confirm_order`, `cancel_order`, `repeat`, `other`. `recommendation` tetap label khusus untuk permintaan saran; pertanyaan umum/properti menu yang tidak cocok dengan intent lain memakai `other` dan dapat diarahkan ke LLM baca-saja. `other` ber-confidence rendah atau `needs_review=true` meminta klarifikasi.
+- **`contextual_followup` bukan label intent tersendiri.** Rujukan seperti “yang tadi/yang pertama” direpresentasikan sebagai slot `menu_ref` dan diselesaikan bersama state percakapan; intent aksi (misalnya `add_order` atau `remove_item`) tetap ditentukan terpisah. `unknown` dan `open_question` bukan label kontrak kanonis; gunakan `other` sesuai aturan di atas.
 
 ## Urutan cepat
 
@@ -105,7 +105,7 @@ Status order yang valid: `draft → awaiting_confirmation → submitted → prep
 ### 02. Kunci scope, ERD, dan aturan data [APP] — **sebagian selesai; gerbang sebelum Task 05**
 
 - [x] Petakan ERD final ke `menu_categories`, `menu_items`, `orders`, `order_items`, dan `order_actions`, termasuk semua enum, FK, unique key, nullable field, dan indeks `(status, created_at)` yang diberikan.
-- [x] Tetapkan nama intent kanonis (lihat bagian "Daftar intent kanonis" di atas). Enum DB `order_action_type` memakai `update_quantity` dan `update_note`; `update_item` hanya alias routing, bukan enum. `open_question` adalah intent resmi ke jalur LLM (tanya properti menu + basa-basi), dipisah dari `recommendation`.
+- [x] Tetapkan 12 label intent NLU kanonis (lihat bagian "Daftar intent kanonis" di atas). Enum DB `order_action_type` memakai `update_quantity` dan `update_note`; `update_item` hanya alias routing, bukan enum. Pertanyaan umum masuk `other`; rujukan percakapan memakai slot `menu_ref` + resolver, bukan intent `contextual_followup`.
 - [x] Tetapkan aturan sumber data: Postgres menyimpan menu + keranjang + order yang dapat dipulihkan; Redis menyimpan context sementara AI. `order_actions` bukan log chat dan `recent_turns` bukan keranjang.
 - [ ] Tulis contoh input/output untuk dua demo, koreksi, pembatalan, referensi “yang pertama/terakhir”, konfirmasi eksplisit, dan retry dengan `request_id` yang sama. **(Blocker terakhir Task 02 — belum ditulis.)**
 - **Selesai jika:** schema Prisma bisa diturunkan langsung dari tabel di atas tanpa menambah tabel `cart`, `conversation_messages`, atau `turns` yang tidak ada di ERD, dan contoh I/O dua demo sudah tertulis. **Status: keputusan intent & aturan data sudah dikunci; hanya contoh I/O yang belum, sehingga gerbang ke Task 05 hampir lolos.**
@@ -243,7 +243,7 @@ Status order yang valid: `draft → awaiting_confirmation → submitted → prep
 
 ### 19. Finalisasi label dan dataset teks [DL]
 
-- [ ] Pakai daftar label kanonis yang sudah dikunci (lihat bagian "Daftar intent kanonis"): `greeting`, `query_menu`, `recommendation`, `open_question`, `add_order`, `remove_item`, `update_quantity`, `update_note`, `order_summary`, `confirm_order`, `cancel_order`, `repeat`, `contextual_followup`, plus fallback `unknown`. `recommendation` dan `open_question` tetap dua label terpisah agar per-class F1/confusion matrix informatif; keduanya di-route ke LLM di backend. `update_quantity` dan `update_note` dilatih sebagai label terpisah, bukan satu `update_item`.
+- [ ] Pakai 12 label kanonis yang sudah dikunci (lihat bagian "Daftar intent kanonis"): `greeting`, `query_menu`, `recommendation`, `add_order`, `remove_item`, `update_quantity`, `update_note`, `order_summary`, `confirm_order`, `cancel_order`, `repeat`, `other`. `recommendation` tetap label khusus; pertanyaan umum/properti menu dan fallback yang aman memakai `other`, yang dapat diarahkan ke LLM baca-saja bila confidence cukup. Jangan melatih `open_question`, `contextual_followup`, atau `unknown` sebagai label terpisah; representasikan rujukan dengan slot `menu_ref` dan selesaikan dengan resolver/state. `update_quantity` dan `update_note` tetap label terpisah, bukan satu `update_item`.
 - [ ] Tetapkan span/BIO untuk slot yang benar-benar dipelajari model (misalnya menu, quantity, variant, taste, ordinal). Normalisasi “dua” → 2, menu alias → menu ID, dan referensi kontekstual dilakukan setelah prediksi oleh resolver.
 - [ ] Kumpulkan variasi tuturan Indonesia, negasi/koreksi, typo, dan transcript ASR nyata. Pisah train/validation/test berdasarkan template/parafrase agar kalimat hampir sama tidak bocor ke test.
 - **Artefak matkul:** guideline anotasi, dataset berversi, statistik label, dan contoh ambigu.
@@ -275,7 +275,7 @@ Status order yang valid: `draft → awaiting_confirmation → submitted → prep
 ### 23. Layani model NLU dan hubungkan ke policy backend [DL][APP]
 
 - [ ] Tambah `POST /predict` di `services/nlu` dengan validasi request/response dan readiness model; backend memberi final transcript dan menerima prediction.
-- [ ] Router NestJS memetakan intent order ke executor, recommendation/open_question ke jalur LLM, greeting/repeat/status ke template, contextual_followup ke resolver + state.
+- [ ] Router NestJS memetakan intent order ke executor, `recommendation` dan `other` ber-confidence cukup ke jalur LLM baca-saja, serta `greeting`/`repeat`/status ke template. Rujukan `menu_ref` diselesaikan bersama resolver + state; `other` ber-confidence rendah atau `needs_review=true` meminta klarifikasi.
 - [ ] Timeout, JSON salah, slot tidak lengkap, atau confidence rendah harus menghasilkan klarifikasi/fallback, bukan mutasi order.
 - **Selesai jika:** dua demo lewat NLU asli dan aksi tetap diblokir saat prediksi tidak valid.
 

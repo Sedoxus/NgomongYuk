@@ -142,17 +142,17 @@ TEMPLATES: dict[str, tuple[str, ...]] = {
         "kurangi {menu} jadi {qty}",
         "{num} jadi {qty}",
     ),
-    "update_variant": (
+    "update_note": (
         "{menu} nya {variant}",
         "{menu} nya jadi {variant}",
         "ganti {menu} jadi {variant}",
         "{ref} {variant} aja",
         "{ref} nya {variant}",
         "ganti {ref} jadi {variant}",
-        "{ref} minta {variant}",
+        "ubah {ref} jadi {variant}",
         "{ref} nya jadi {variant} ya",
         "yang {menu} {variant} ya",
-        "{menu} nya minta {variant}",
+        "ubah {menu} jadi {variant}",
         "{num} nya {variant}",
     ),
     "order_summary": (

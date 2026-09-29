@@ -285,7 +285,7 @@ DEFAULT_INTENT_WEIGHTS: dict[str, float] = {
     "add_order": 5.0,
     "query_menu": 1.6,
     "update_quantity": 1.3,
-    "update_variant": 1.2,
+    "update_note": 1.2,
     "remove_item": 1.2,
     "confirm_order": 1.2,
     "recommendation": 1.0,

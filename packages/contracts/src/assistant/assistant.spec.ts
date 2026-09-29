@@ -1,11 +1,24 @@
+/// <reference types="node" />
+
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
   AssistantTurnRequestSchema,
   AssistantTurnResponseSchema,
+  NluIntentSchema,
   NluPredictionSchema,
 } from './assistant.js';
 
 const id = '550e8400-e29b-41d4-a716-446655440000';
+const sharedFixture = JSON.parse(
+  readFileSync(
+    new URL('../../../../services/nlu/tests/fixtures/contract_examples.json', import.meta.url),
+    'utf8',
+  ),
+) as {
+  canonical_intents: string[];
+  examples: Array<{ case: string; prediction: unknown }>;
+};
 
 const prediction = {
   text: 'saya pesan ayam crispy',
@@ -30,6 +43,24 @@ const prediction = {
 };
 
 describe('assistant contracts', () => {
+  it('uses the same canonical NLU intent list as the Python service', () => {
+    expect(NluIntentSchema.options).toEqual(sharedFixture.canonical_intents);
+  });
+
+  it.each(['update_variant', 'open_question', 'contextual_followup', 'unknown'])(
+    'rejects legacy NLU intent %s',
+    (intent) => {
+      expect(NluIntentSchema.safeParse(intent).success).toBe(false);
+    },
+  );
+
+  it.each(sharedFixture.examples)(
+    'accepts the shared $case parse fixture in Zod',
+    ({ prediction }) => {
+      expect(NluPredictionSchema.parse(prediction)).toEqual(prediction);
+    },
+  );
+
   it('accepts an ASR utterance ID after it is serialized as a turn ID string', () => {
     expect(
       AssistantTurnRequestSchema.safeParse({

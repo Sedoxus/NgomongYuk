@@ -4,6 +4,7 @@
     "moduleResolution": "NodeNext",
     "target": "ES2023",
     "lib": ["ES2023"],
+    "types": ["node"],
     "rootDir": "./src",
     "outDir": "./dist",
     "declaration": true,

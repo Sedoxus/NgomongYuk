@@ -13,6 +13,8 @@ from pydantic import BaseModel, Field
 
 from .labels import INTENTS, SLOT_TYPES
 
+# Keep the Pydantic boundary derived from labels.py instead of duplicating the
+# canonical intent list in this module.
 IntentName = Literal[tuple(INTENTS)]  # type: ignore[valid-type]
 SlotType = Literal[tuple(SLOT_TYPES)]  # type: ignore[valid-type]
 
