@@ -9,14 +9,16 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from .labels import INTENTS, SLOT_TYPES
+from .labels import BIO_TAGS, INTENTS, SLOT_TYPES
 
 # Keep the Pydantic boundary derived from labels.py instead of duplicating the
 # canonical intent list in this module.
 IntentName = Literal[tuple(INTENTS)]  # type: ignore[valid-type]
 SlotType = Literal[tuple(SLOT_TYPES)]  # type: ignore[valid-type]
+BioTag = Literal[tuple(BIO_TAGS)]  # type: ignore[valid-type]
+ParserEngine = Literal["rules", "model"]
 
 
 class ParseRequest(BaseModel):
@@ -41,6 +43,12 @@ class ParseResponse(BaseModel):
     intent: IntentName
     confidence: float = Field(ge=0.0, le=1.0)
     slots: list[Slot]
-    tags: list[str] = Field(description="Tag BIO sejajar dengan tokens")
+    tags: list[BioTag] = Field(description="Tag BIO sejajar dengan tokens")
     needs_review: bool = Field(description="True bila confidence rendah / ada slot ambigu")
-    engine: str = Field(description="rules | model")
+    engine: ParserEngine = Field(description="rules | model")
+
+    @model_validator(mode="after")
+    def tags_align_with_tokens(self) -> "ParseResponse":
+        if len(self.tags) != len(self.tokens):
+            raise ValueError("tags must contain one BIO tag for every token")
+        return self

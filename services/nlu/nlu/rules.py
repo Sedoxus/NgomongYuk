@@ -71,7 +71,18 @@ VARIANT_KEYWORDS: tuple[str, ...] = (
 INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("cancel_order", ("batalin semua", "batal semua", "hapus semua", "nggak jadi semua", "ulang dari awal", "reset")),
     ("repeat", ("bisa diulang", "tolong ulangi", "ulangi", "nggak kedengeran", "kurang jelas", "apa tadi")),
-    ("order_summary", ("totalnya", "berapa semuanya", "pesanan saya", "cek pesanan", "udah bener")),
+    (
+        "order_summary",
+        (
+            "totalnya",
+            "berapa semuanya",
+            "pesanan saya",
+            "bacain pesanan",
+            "bacakan pesanan",
+            "cek pesanan",
+            "udah bener",
+        ),
+    ),
     ("confirm_order", ("itu aja", "itu saja", "cukup", "udah itu", "sudah itu", "ya benar", "iya betul", "oke lanjut", "lanjut bayar", "fix", "that's all", "thats all")),
     ("recommendation", ("rekomendasi", "enaknya", "paling laris", "andalan", "saran", "yang murah", "yang seger")),
     ("remove_item", ("hapus", "batalin", "batal", "nggak jadi", "buang", "dihapus")),
@@ -191,6 +202,10 @@ class RuleParser:
     # ----- intent --------------------------------------------------------------
 
     def _classify(self, text: str, spans: list[_Span]) -> tuple[str, float]:
+        affirmative = tuple(token for token in tokenize(text) if token.isalnum())
+        if affirmative in {("iya",), ("iya", "kirim")}:
+            return "confirm_order", 0.9
+
         kinds = {s.slot for s in spans}
         has_target = bool(kinds & {"menu", "menu_number", "menu_ref"})
 

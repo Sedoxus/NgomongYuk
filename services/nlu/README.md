@@ -33,6 +33,11 @@ hidup dengan parser rule-based — jadi backend tidak pernah kehilangan `/parse`
 Bentuk responsnya identik; yang berbeda hanya `engine` dan `confidence` (model
 memberi peluang softmax sungguhan, aturan memberi nilai tetap).
 
+`labels.json` milik model harus memakai 12 intent dan urutan tag BIO yang sama
+persis dengan `nlu/labels.py`. Artifact dengan label lama atau susunan berbeda
+tidak diaktifkan; service mencatat peringatan dan kembali ke parser rule-based.
+Task ini tidak memerlukan training ulang atau checkpoint baru.
+
 Isi folder model: `encoder/`, `heads.pt`, `tokenizer/`, `labels.json`,
 `model_card.json`. Ukurannya ~476 MB untuk IndoBERT, jadi tidak disimpan di
 git — ambil dari rilis atau minta ke pemilik repo.
@@ -78,6 +83,24 @@ Backend memakai `intent` sebagai gerbang: intent transaksional langsung ke tool
 pemesanan, `recommendation`/`other` diteruskan ke LLM. `needs_review: true`
 berarti confidence rendah atau nama menu cocok secara samar — sebaiknya AI
 mengonfirmasi ulang ke pelanggan.
+
+Intent `confirm_order`, termasuk jawaban singkat "iya", hanya prediksi NLU;
+NestJS tetap harus memastikan phase `awaiting_confirmation` sebelum mengirim
+order.
+
+## Unit tests
+
+Jalankan dari folder `services/nlu` setelah mengaktifkan virtual environment:
+
+```powershell
+python -m pytest tests -q
+```
+
+Jika interpreter yang dipilih belum otomatis menunjuk ke `.venv`, jalankan:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests -q
+```
 
 ## Label
 
