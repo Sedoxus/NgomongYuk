@@ -158,6 +158,9 @@ TEMPLATES: dict[str, tuple[str, ...]] = {
     "order_summary": (
         "pesanan saya apa aja",
         "coba ulangi pesanan saya",
+        "udah, bacain pesanannya",
+        "bacain pesanan saya",
+        "bacakan pesanan saya",
         "totalnya berapa",
         "berapa semuanya",
         "sudah berapa totalnya",
@@ -165,6 +168,8 @@ TEMPLATES: dict[str, tuple[str, ...]] = {
         "cek pesanan saya dong",
     ),
     "confirm_order": (
+        "iya",
+        "iya, kirim",
         "ya benar",
         "udah itu aja",
         "cukup",

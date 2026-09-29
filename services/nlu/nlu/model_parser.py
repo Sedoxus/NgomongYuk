@@ -18,10 +18,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import torch
 from rapidfuzz import fuzz, process
-from transformers import AutoModel, AutoTokenizer
 
+from .labels import validate_model_labels
 from .menu import Menu
 from .normalize import normalize, parse_quantity, tokenize
 from .rules import REF_PHRASES
@@ -40,21 +39,27 @@ class ModelParser:
     def __init__(self, model_dir: Path | str, menu: Menu, device: str | None = None) -> None:
         self.dir = Path(model_dir)
         self.menu = menu
+        labels = json.loads((self.dir / "labels.json").read_text(encoding="utf-8"))
+        self.intents, self.bio_tags = validate_model_labels(labels)
+
+        try:
+            import torch
+            from transformers import AutoModel, AutoTokenizer
+        except ImportError as err:  # torch/transformers are model-only dependencies
+            raise ImportError("ModelParser requires torch and transformers") from err
+
+        self._torch = torch
         self.device = torch.device(
             device or ("cuda" if torch.cuda.is_available() else "cpu")
         )
-
-        labels = json.loads((self.dir / "labels.json").read_text(encoding="utf-8"))
-        self.intents: list[str] = labels["intents"]
-        self.bio_tags: list[str] = labels["bio_tags"]
 
         self.tokenizer = AutoTokenizer.from_pretrained(self.dir / "tokenizer")
         self.encoder = AutoModel.from_pretrained(self.dir / "encoder").to(self.device)
         hidden = self.encoder.config.hidden_size
 
-        heads = torch.load(self.dir / "heads.pt", map_location=self.device)
-        self.intent_head = torch.nn.Linear(hidden, len(self.intents)).to(self.device)
-        self.slot_head = torch.nn.Linear(hidden, len(self.bio_tags)).to(self.device)
+        heads = self._torch.load(self.dir / "heads.pt", map_location=self.device)
+        self.intent_head = self._torch.nn.Linear(hidden, len(self.intents)).to(self.device)
+        self.slot_head = self._torch.nn.Linear(hidden, len(self.bio_tags)).to(self.device)
         self.intent_head.load_state_dict(heads["intent_head"])
         self.slot_head.load_state_dict(heads["slot_head"])
 
@@ -76,37 +81,37 @@ class ModelParser:
 
     # ----- inferensi -----------------------------------------------------------
 
-    @torch.no_grad()
     def _predict(self, words: list[str]) -> tuple[str, float, list[str]]:
-        encoded = self.tokenizer(
-            words,
-            is_split_into_words=True,
-            truncation=True,
-            max_length=64,
-            return_tensors="pt",
-        )
-        word_ids = encoded.word_ids()
-        encoded = {k: v.to(self.device) for k, v in encoded.items()}
+        with self._torch.no_grad():
+            encoded = self.tokenizer(
+                words,
+                is_split_into_words=True,
+                truncation=True,
+                max_length=64,
+                return_tensors="pt",
+            )
+            word_ids = encoded.word_ids()
+            encoded = {k: v.to(self.device) for k, v in encoded.items()}
 
-        hidden = self.encoder(**encoded).last_hidden_state
-        intent_logits = self.intent_head(hidden[:, 0])
-        slot_logits = self.slot_head(hidden)
+            hidden = self.encoder(**encoded).last_hidden_state
+            intent_logits = self.intent_head(hidden[:, 0])
+            slot_logits = self.slot_head(hidden)
 
-        probs = torch.softmax(intent_logits, dim=-1)[0]
-        best = int(probs.argmax())
-        intent = self.intents[best]
-        confidence = float(probs[best])
+            probs = self._torch.softmax(intent_logits, dim=-1)[0]
+            best = int(probs.argmax())
+            intent = self.intents[best]
+            confidence = float(probs[best])
 
-        # Ambil prediksi pada subword pertama tiap kata, seperti saat training.
-        slot_ids = slot_logits.argmax(-1)[0].tolist()
-        tags = ["O"] * len(words)
-        seen: set[int] = set()
-        for pos, word_id in enumerate(word_ids):
-            if word_id is None or word_id in seen:
-                continue
-            seen.add(word_id)
-            tags[word_id] = self.bio_tags[slot_ids[pos]]
-        return intent, confidence, tags
+            # Ambil prediksi pada subword pertama tiap kata, seperti saat training.
+            slot_ids = slot_logits.argmax(-1)[0].tolist()
+            tags = ["O"] * len(words)
+            seen: set[int] = set()
+            for pos, word_id in enumerate(word_ids):
+                if word_id is None or word_id in seen:
+                    continue
+                seen.add(word_id)
+                tags[word_id] = self.bio_tags[slot_ids[pos]]
+            return intent, confidence, tags
 
     # ----- pasca-proses --------------------------------------------------------
 

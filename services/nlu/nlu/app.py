@@ -53,6 +53,9 @@ def _build_parser():
     except ImportError as err:  # torch/transformers belum dipasang
         log.warning("Tidak bisa memuat model (%s); memakai rule-based", err)
         return RuleParser(menu)
+    except ValueError as err:  # artifact memakai kontrak label yang berbeda
+        log.warning("Artifact model tidak kompatibel (%s); memakai rule-based", err)
+        return RuleParser(menu)
 
 
 parser = _build_parser()
