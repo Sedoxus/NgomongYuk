@@ -76,7 +76,7 @@ INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("recommendation", ("rekomendasi", "enaknya", "paling laris", "andalan", "saran", "yang murah", "yang seger")),
     ("remove_item", ("hapus", "batalin", "batal", "nggak jadi", "buang", "dihapus")),
     ("update_quantity", ("jadiin", "jadi", "ubah", "kurangi", "tambah")),
-    ("update_variant", ("ganti", "minta")),
+    ("update_note", ("ganti", "ubah")),
     ("query_menu", ("menunya", "menu apa", "ada menu", "how much", "berapa harganya", "harga", "masih ada", "habis", "promo", "bedanya")),
     ("greeting", ("halo", "hai", "selamat pagi", "selamat siang", "selamat malam", "permisi", "assalamualaikum")),
     ("add_order", ("pesan", "mau", "minta", "order", "tambahin", "sekalian", "tolong", "i want", "can i get", "add")),
@@ -201,7 +201,7 @@ class RuleParser:
             # Kata kunci yang ambigu perlu dukungan slot.
             if intent == "update_quantity" and "quantity" not in kinds:
                 continue
-            if intent == "update_variant" and "variant" not in kinds:
+            if intent == "update_note" and "variant" not in kinds:
                 continue
             if intent == "remove_item" and not has_target:
                 return "cancel_order", 0.6
@@ -214,7 +214,7 @@ class RuleParser:
         if "quantity" in kinds and has_target:
             return "add_order", 0.75
         if "variant" in kinds and has_target:
-            return "update_variant", 0.6
+            return "update_note", 0.6
         if has_target:
             return "query_menu", 0.5
         return "other", 0.4

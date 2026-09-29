@@ -26,7 +26,6 @@ export const NluIntentSchema = z.enum([
   'greeting',
   'query_menu',
   'recommendation',
-  'open_question',
   'add_order',
   'remove_item',
   'update_quantity',
@@ -35,8 +34,7 @@ export const NluIntentSchema = z.enum([
   'confirm_order',
   'cancel_order',
   'repeat',
-  'contextual_followup',
-  'unknown',
+  'other',
 ]);
 export type NluIntent = z.infer<typeof NluIntentSchema>;
 

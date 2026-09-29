@@ -1,0 +1,173 @@
+{
+  "canonical_intents": [
+    "greeting",
+    "query_menu",
+    "recommendation",
+    "add_order",
+    "remove_item",
+    "update_quantity",
+    "update_note",
+    "order_summary",
+    "confirm_order",
+    "cancel_order",
+    "repeat",
+    "other"
+  ],
+  "examples": [
+    {
+      "case": "add_order",
+      "prediction": {
+        "text": "saya pesan dua ayam crispy",
+        "normalized": "saya pesan dua ayam crispy",
+        "tokens": ["saya", "pesan", "dua", "ayam", "crispy"],
+        "intent": "add_order",
+        "confidence": 0.8,
+        "slots": [
+          {
+            "type": "quantity",
+            "value": 2,
+            "score": 1.0,
+            "start": 2,
+            "end": 3,
+            "menu_item_id": null,
+            "display_number": null
+          },
+          {
+            "type": "menu",
+            "value": "Ayam Crispy",
+            "score": 1.0,
+            "start": 3,
+            "end": 5,
+            "menu_item_id": null,
+            "display_number": 1
+          }
+        ],
+        "tags": ["O", "O", "B-quantity", "B-menu", "I-menu"],
+        "needs_review": false,
+        "engine": "rules"
+      }
+    },
+    {
+      "case": "update_note",
+      "prediction": {
+        "text": "ganti es teh jadi tanpa es",
+        "normalized": "ganti es teh jadi tanpa es",
+        "tokens": ["ganti", "es", "teh", "jadi", "tanpa", "es"],
+        "intent": "update_note",
+        "confidence": 0.8,
+        "slots": [
+          {
+            "type": "menu",
+            "value": "Es Teh Manis",
+            "score": 1.0,
+            "start": 1,
+            "end": 3,
+            "menu_item_id": null,
+            "display_number": 2
+          },
+          {
+            "type": "variant",
+            "value": "tanpa es",
+            "score": 1.0,
+            "start": 4,
+            "end": 6,
+            "menu_item_id": null,
+            "display_number": null
+          }
+        ],
+        "tags": ["O", "B-menu", "I-menu", "O", "B-variant", "I-variant"],
+        "needs_review": false,
+        "engine": "rules"
+      }
+    },
+    {
+      "case": "add_order_with_modifier",
+      "prediction": {
+        "text": "minta es teh tanpa es",
+        "normalized": "minta es teh tanpa es",
+        "tokens": ["minta", "es", "teh", "tanpa", "es"],
+        "intent": "add_order",
+        "confidence": 0.8,
+        "slots": [
+          {
+            "type": "menu",
+            "value": "Es Teh Manis",
+            "score": 1.0,
+            "start": 1,
+            "end": 3,
+            "menu_item_id": null,
+            "display_number": 2
+          },
+          {
+            "type": "variant",
+            "value": "tanpa es",
+            "score": 1.0,
+            "start": 3,
+            "end": 5,
+            "menu_item_id": null,
+            "display_number": null
+          }
+        ],
+        "tags": ["O", "B-menu", "I-menu", "B-variant", "I-variant"],
+        "needs_review": false,
+        "engine": "rules"
+      }
+    },
+    {
+      "case": "recommendation",
+      "prediction": {
+        "text": "rekomendasi dong",
+        "normalized": "rekomendasi dong",
+        "tokens": ["rekomendasi", "dong"],
+        "intent": "recommendation",
+        "confidence": 0.8,
+        "slots": [],
+        "tags": ["O", "O"],
+        "needs_review": false,
+        "engine": "rules"
+      }
+    },
+    {
+      "case": "query_menu",
+      "prediction": {
+        "text": "menunya apa aja",
+        "normalized": "menunya apa aja",
+        "tokens": ["menunya", "apa", "aja"],
+        "intent": "query_menu",
+        "confidence": 0.8,
+        "slots": [],
+        "tags": ["O", "O", "O"],
+        "needs_review": false,
+        "engine": "rules"
+      }
+    },
+    {
+      "case": "confirm_order",
+      "prediction": {
+        "text": "iya betul",
+        "normalized": "iya betul",
+        "tokens": ["iya", "betul"],
+        "intent": "confirm_order",
+        "confidence": 0.9,
+        "slots": [],
+        "tags": ["O", "O"],
+        "needs_review": false,
+        "engine": "rules"
+      }
+    },
+    {
+      "case": "other_fallback",
+      "prediction": {
+        "text": "toiletnya di mana",
+        "normalized": "toiletnya di mana",
+        "tokens": ["toiletnya", "di", "mana"],
+        "intent": "other",
+        "confidence": 0.4,
+        "slots": [],
+        "tags": ["O", "O", "O"],
+        "needs_review": true,
+        "engine": "rules"
+      }
+    }
+  ]
+}

@@ -82,9 +82,15 @@ mengonfirmasi ulang ke pelanggan.
 ## Label
 
 12 intent (`greeting, query_menu, recommendation, add_order, remove_item,
-update_quantity, update_variant, order_summary, confirm_order, cancel_order,
+update_quantity, update_note, order_summary, confirm_order, cancel_order,
 repeat, other`) dan 5 tipe slot (`menu, quantity, variant, menu_number,
 menu_ref`) dalam format BIO. Definisinya di `nlu/labels.py`.
+
+`update_note` adalah intent kanonis untuk mengubah catatan/modifier pesanan
+(slot-nya tetap `variant`, misalnya "tanpa es"). Rujukan seperti "yang tadi"
+tetap menjadi slot `menu_ref`, bukan intent terpisah. `recommendation` dan
+`other` dapat diteruskan ke LLM/read-only flow hanya saat confidence memadai;
+`other` ber-confidence rendah atau `needs_review: true` perlu diklarifikasi.
 
 ## Menu
 

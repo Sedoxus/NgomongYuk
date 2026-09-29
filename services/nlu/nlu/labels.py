@@ -6,8 +6,9 @@ API semuanya mengimpor dari sini supaya urutan indeks label tidak pernah beda.
 
 from __future__ import annotations
 
+# Satu-satunya daftar intent kanonis untuk Python service, dataset, dan API.
 # Intent transaksional ditangani rule/model tanpa LLM; `recommendation` dan
-# `other` yang nanti diteruskan ke LLM.
+# `other` diteruskan ke LLM hanya setelah lolos pemeriksaan confidence.
 INTENTS: list[str] = [
     "greeting",
     "query_menu",
@@ -15,7 +16,7 @@ INTENTS: list[str] = [
     "add_order",
     "remove_item",
     "update_quantity",
-    "update_variant",
+    "update_note",
     "order_summary",
     "confirm_order",
     "cancel_order",
@@ -29,7 +30,7 @@ TRANSACTIONAL_INTENTS: frozenset[str] = frozenset(
         "add_order",
         "remove_item",
         "update_quantity",
-        "update_variant",
+        "update_note",
         "confirm_order",
         "cancel_order",
         "order_summary",
