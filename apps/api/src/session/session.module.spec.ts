@@ -4,6 +4,8 @@ jest.mock('../prisma/prisma.service', () => ({
 
 import { Test } from '@nestjs/testing';
 import { PrismaService } from '../prisma/prisma.service';
+import { PrismaModule } from '../prisma/prisma.module';
+import { RedisModule } from '../redis/redis.module';
 import { RedisService } from '../redis/redis.service';
 import { RedisSessionRepository } from './repository/redis-session.repository';
 import { SESSION_REPOSITORY } from './repository/session.repository';
@@ -20,7 +22,7 @@ describe('SessionModule', () => {
     };
 
     const module = await Test.createTestingModule({
-      imports: [SessionModule],
+      imports: [PrismaModule, RedisModule, SessionModule],
     })
       .overrideProvider(RedisService)
       .useValue(redisService)
