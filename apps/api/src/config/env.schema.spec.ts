@@ -35,15 +35,10 @@ describe('envSchema', () => {
     expect(() => envSchema.parse({ ...validEnvironment, [key]: value })).toThrow();
   });
 
-  it('allows Redis to remain unconfigured until the application needs it', () => {
-    const parsed = envSchema.parse({
-      DATABASE_URL: validEnvironment.DATABASE_URL,
-      DIRECT_URL: validEnvironment.DIRECT_URL,
-      REDIS_URL: '',
-    });
+  it('requires REDIS_URL now that the API starts the Redis session module', () => {
+    const { REDIS_URL: _redisUrl, ...environmentWithoutRedis } = validEnvironment;
 
-    expect(parsed.REDIS_URL).toBeUndefined();
-    expect(parsed.NLU_URL).toBe('http://localhost:8002');
-    expect(parsed.WEB_ORIGIN).toBe('http://localhost:3000');
+    expect(() => envSchema.parse(environmentWithoutRedis)).toThrow();
+    expect(() => envSchema.parse({ ...validEnvironment, REDIS_URL: '' })).toThrow();
   });
 });
