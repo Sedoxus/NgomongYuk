@@ -33,7 +33,7 @@ export const envSchema = z.object({
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   DATABASE_URL: postgresUrl,
   DIRECT_URL: postgresUrl,
-  REDIS_URL: z.preprocess((value) => (value === '' ? undefined : value), redisUrl.optional()),
+  REDIS_URL: redisUrl,
   NLU_URL: httpUrl.default('http://localhost:8002'),
   WEB_ORIGIN: webOrigin.default('http://localhost:3000'),
 });
