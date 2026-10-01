@@ -22,9 +22,13 @@ const orderRecord: Parameters<typeof mapOrderToSummary>[0] = {
   totalAmountRupiah: 135_000n,
   version: 2,
   confirmedVia: null,
+  confirmedAt: null,
+  createdAt: new Date('2026-09-30T10:00:00.000Z'),
+  updatedAt: new Date('2026-09-30T10:00:02.000Z'),
   orderItems: [
     {
       id: LATER_ITEM_ID,
+      orderId: ORDER_ID,
       menuItemId: MENU_ITEM_ID,
       itemNameSnapshot: 'Ayam Crispy (nama saat dipesan)',
       unitPriceRupiah: 62_500n,
@@ -36,6 +40,7 @@ const orderRecord: Parameters<typeof mapOrderToSummary>[0] = {
     },
     {
       id: EARLIER_ITEM_ID,
+      orderId: ORDER_ID,
       menuItemId: MENU_ITEM_ID,
       itemNameSnapshot: 'Nasi Putih',
       unitPriceRupiah: 10_000n,
