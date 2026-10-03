@@ -6,59 +6,60 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { SessionService } from '../src/session/session.service';
 import { OrderActionService } from '../src/order/order-action.service';
 
+//Command: set NODE_OPTIONS=--experimental-vm-modules && npm run test:e2e --workspace=@ngomongyuk/api -- --runInBand order-actions.e2e-spec.ts
 /**
- * Integration test for OrderActionService.addItems.
- *
+ * Integration tests for OrderActionService against live Postgres (Supabase) +
+ * Redis (Upstash) wired through AppModule. No HTTP layer exists for these
+ * actions yet (that arrives in Task 10), so we call the service methods
+ * directly rather than firing HTTP requests.
  *
  * Safety: we only touch order-related tables. A single disposable menu item
  * (plus its category) is created in beforeAll and removed in afterAll; the rest
  * of the menu is left untouched. Every test uses random session/request IDs and
  * cleans up the orders it creates.
+ *
+ * ===========================================================================
+ * TEST CASE OVERVIEW
+ * ===========================================================================
+ *
+ * Task 06 — addItems:
+ *   1. does not create an order until the first add_items
+ *      -> lazy-create: no order row exists until the first item is added.
+ *   2. creates a single draft order and reads prices from the database
+ *      -> status draft, unitPrice/lineTotal/total from DB (not input),
+ *         exactly 1 order + 1 order_action (add_items).
+ *   3. rejects unavailable menu items without recording an order_action
+ *      -> unavailable item throws and leaves no order_action behind.
+ *   4. is idempotent: replaying the same requestId does not double the quantity
+ *      -> same requestId twice => same order, qty stays 2, one order_action.
+ *   5. merges same item + same note, and splits on different note
+ *      -> same menu+note merges quantity; different note creates a new line.
+ *   6. syncs the redis session context after a successful add
+ *      -> order_id, phase=collecting, draft_version, last_processed_request_id.
+ *
+ * Task 07 — draft mutations (describe: "draft mutations"):
+ *   7.  removeItem deletes the targeted line and recomputes the total
+ *       -> line removed, empty draft still valid (total = 0).
+ *   8.  removeItem is idempotent on replay of the same requestId
+ *       -> replay adds no second remove_item action.
+ *   9.  removeItem rejects an item that belongs to another order
+ *       -> ownership check: a session cannot remove another order's item.
+ *   10. updateQuantity sets the quantity and recomputes line + order totals
+ *       -> SET (not add): qty 2 -> 5, totals recomputed from the DB price.
+ *   11. updateQuantity is idempotent on replay of the same requestId
+ *       -> replay adds no second update_quantity action.
+ *   12. updateNote sets a modifier note without changing the total
+ *       -> note set, total unchanged (note never affects price).
+ *   13. updateNote can clear a note by passing null
+ *       -> modifierNotes becomes null.
+ *   14. mutations reject when there is no order for the session
+ *       -> removeItem on a session without an order throws.
+ *   15. rejects mutations on a submitted order and leaves it unchanged
+ *       -> non-draft guard: updateQuantity on a submitted order throws,
+ *          order stays submitted with same version/qty and no order_action.
+ * ===========================================================================
  */
 
-/** 
- * 1. does not create an order until the first add_items
-  Nguji: lazy-create. Bikin session baru, terus cek: belum ada row orders di DB. Ini buktiin order gak langsung dibuat pas session lahir — baru dibuat pas item pertama ditambahin. Kalau logika lo salah bikin order kecepetan, test ini merah.
-
-  2. creates a single draft order and reads prices from the database
-  Nguji: order dibuat bener + harga dari DB. Add 2 item, terus cek:
-
-  Status order = draft
-  unitPriceRupiah = harga yang ada di DB (bukan dari input) ← ini mastiin backend gak percaya harga kiriman
-  lineTotalRupiah = harga × 2, dan totalAmountRupiah bener
-  Tepat 1 row orders + 1 row order_actions tipe add_items
-  Ini jantung alur: dari ucapan jadi draft yang benar di DB.
-
-  3. rejects unavailable menu items without recording an order_action
-  Nguji: validasi menu + gak nyampah. Add item yang isAvailable: false. Harus:
-
-  Throw (ditolak)
-  Gak ada order_actions kecatat
-  Mastiin menu gak tersedia ditolak, dan penolakan gak ninggalin jejak aksi palsu di DB.
-
-  4. is idempotent: replaying the same requestId does not double the quantity
-  Nguji: idempotency (anti-dobel). Add 2 ayam dengan requestId X. Terus add lagi dengan requestId X yang sama persis. Cek:
-
-  Order ID tetap sama
-  Quantity tetap 2, bukan 4
-  Cuma 1 order_actions
-  Ini simulasi retry (jaringan ngulang request). Buktiin request yang sama = efek sekali. Ini yang paling susah dites manual, makanya penting ada di sini.
-
-  5. merges same item + same note, and splits on different note
-  Nguji: logika merge vs split.
-
-  Add 1 ayam (tanpa note), lalu add 2 ayam (tanpa note) → harus gabung jadi 1 baris quantity 3
-  Lalu add 1 ayam dengan note "tanpa es" → harus jadi baris terpisah (karena note beda)
-  Buktiin aturan: menu+note sama → digabung; note beda → baris sendiri.
-
-  6. syncs the redis session context after a successful add
-  Nguji: patch Redis. Setelah add sukses, baca context Redis dan cek:
-
-  order_id = ID order yang baru dibuat
-  phase = collecting
-  draft_version = versi order
-  last_processed_request_id = requestId tadi
- */
 describe('OrderActionService.addItems (integration)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
@@ -277,5 +278,176 @@ describe('OrderActionService.addItems (integration)', () => {
     expect(context?.phase).toBe('collecting');
     expect(context?.draft_version).toBe(summary.version);
     expect(context?.last_processed_request_id).toBe(requestId);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Task 07: draft mutations (removeItem, updateQuantity, updateNote).
+  // These reuse the same disposable fixtures and cleanup declared above.
+  // ---------------------------------------------------------------------------
+  describe('draft mutations', () => {
+    // Seed a draft with one line, returning its session and the created item id.
+    async function seedDraftWithOneItem(quantity = 2): Promise<{
+      sessionId: string;
+      orderItemId: string;
+    }> {
+      const sessionId = await newSession();
+      const summary = await orderActions.addItems(
+        { sessionId },
+        { requestId: randomUUID(), items: [{ menuItemId: availableMenuItemId, quantity }] },
+      );
+      return { sessionId, orderItemId: summary.items[0].id };
+    }
+
+    it('removeItem deletes the targeted line and recomputes the total', async () => {
+      const { sessionId, orderItemId } = await seedDraftWithOneItem(2);
+
+      const summary = await orderActions.removeItem(
+        { sessionId },
+        { requestId: randomUUID(), orderItemId },
+      );
+
+      expect(summary.items).toHaveLength(0);
+      expect(summary.totalAmountRupiah).toBe(0); // empty draft is still valid
+    });
+
+    it('removeItem is idempotent on replay of the same requestId', async () => {
+      const { sessionId, orderItemId } = await seedDraftWithOneItem(2);
+      const requestId = randomUUID();
+
+      const first = await orderActions.removeItem({ sessionId }, { requestId, orderItemId });
+      const second = await orderActions.removeItem({ sessionId }, { requestId, orderItemId });
+
+      expect(second.id).toBe(first.id);
+      expect(second.items).toHaveLength(0);
+
+      const actions = await prisma.orderAction.findMany({ where: { order: { sessionId } } });
+      // one add_items + one remove_item; the replay added nothing.
+      expect(actions.filter((action) => action.actionType === 'remove_item')).toHaveLength(1);
+    });
+
+    it('removeItem rejects an item that belongs to another order', async () => {
+      const { orderItemId } = await seedDraftWithOneItem(1);
+      const otherSession = await newSession();
+      // Give the other session its own draft so it exists and is in draft state.
+      await orderActions.addItems(
+        { sessionId: otherSession },
+        { requestId: randomUUID(), items: [{ menuItemId: availableMenuItemId, quantity: 1 }] },
+      );
+
+      // Try to remove the first session's item while acting as the other session.
+      await expect(
+        orderActions.removeItem(
+          { sessionId: otherSession },
+          { requestId: randomUUID(), orderItemId },
+        ),
+      ).rejects.toThrow();
+    });
+
+    it('updateQuantity sets the quantity and recomputes line + order totals', async () => {
+      const { sessionId, orderItemId } = await seedDraftWithOneItem(2);
+
+      const summary = await orderActions.updateQuantity(
+        { sessionId },
+        { requestId: randomUUID(), orderItemId, quantity: 5 },
+      );
+
+      expect(summary.items).toHaveLength(1);
+      expect(summary.items[0].quantity).toBe(5); // set, not added (would be 7)
+      expect(summary.items[0].lineTotalRupiah).toBe(Number(AVAILABLE_PRICE) * 5);
+      expect(summary.totalAmountRupiah).toBe(Number(AVAILABLE_PRICE) * 5);
+    });
+
+    it('updateQuantity is idempotent on replay of the same requestId', async () => {
+      const { sessionId, orderItemId } = await seedDraftWithOneItem(2);
+      const requestId = randomUUID();
+
+      const first = await orderActions.updateQuantity(
+        { sessionId },
+        { requestId, orderItemId, quantity: 5 },
+      );
+      const second = await orderActions.updateQuantity(
+        { sessionId },
+        { requestId, orderItemId, quantity: 5 },
+      );
+
+      expect(second.id).toBe(first.id);
+      expect(second.items[0].quantity).toBe(5);
+
+      const actions = await prisma.orderAction.findMany({ where: { order: { sessionId } } });
+      expect(actions.filter((action) => action.actionType === 'update_quantity')).toHaveLength(1);
+    });
+
+    it('updateNote sets a modifier note without changing the total', async () => {
+      const { sessionId, orderItemId } = await seedDraftWithOneItem(2);
+      const totalBefore = Number(AVAILABLE_PRICE) * 2;
+
+      const summary = await orderActions.updateNote(
+        { sessionId },
+        { requestId: randomUUID(), orderItemId, modifierNotes: 'tanpa es' },
+      );
+
+      expect(summary.items[0].modifierNotes).toBe('tanpa es');
+      expect(summary.totalAmountRupiah).toBe(totalBefore); // note doesn't affect price
+    });
+
+    it('updateNote can clear a note by passing null', async () => {
+      const { sessionId, orderItemId } = await seedDraftWithOneItem(1);
+
+      await orderActions.updateNote(
+        { sessionId },
+        { requestId: randomUUID(), orderItemId, modifierNotes: 'tanpa es' },
+      );
+      const cleared = await orderActions.updateNote(
+        { sessionId },
+        { requestId: randomUUID(), orderItemId, modifierNotes: null },
+      );
+
+      expect(cleared.items[0].modifierNotes).toBeNull();
+    });
+
+    it('mutations reject when there is no order for the session', async () => {
+      const sessionId = await newSession();
+
+      await expect(
+        orderActions.removeItem(
+          { sessionId },
+          { requestId: randomUUID(), orderItemId: randomUUID() },
+        ),
+      ).rejects.toThrow();
+    });
+
+    it('rejects mutations on a submitted order and leaves it unchanged', async () => {
+      const { sessionId, orderItemId } = await seedDraftWithOneItem(2);
+
+      // Force the order into a non-draft state directly (the service has no
+      // path to 'submitted' until Task 08). This is the precondition we guard.
+      const submitted = await prisma.order.update({
+        where: { sessionId },
+        data: { status: 'submitted' },
+      });
+
+      await expect(
+        orderActions.updateQuantity(
+          { sessionId },
+          { requestId: randomUUID(), orderItemId, quantity: 5 },
+        ),
+      ).rejects.toThrow();
+
+      // The order must be untouched: still submitted, same version, same item qty.
+      const after = await prisma.order.findUnique({
+        where: { sessionId },
+        include: { orderItems: true },
+      });
+      expect(after?.status).toBe('submitted');
+      expect(after?.version).toBe(submitted.version);
+      expect(after?.orderItems).toHaveLength(1);
+      expect(after?.orderItems[0].quantity).toBe(2); // unchanged, not 5
+
+      // No order_action was recorded for the rejected mutation.
+      const updateActions = await prisma.orderAction.findMany({
+        where: { order: { sessionId }, actionType: 'update_quantity' },
+      });
+      expect(updateActions).toHaveLength(0);
+    });
   });
 });
