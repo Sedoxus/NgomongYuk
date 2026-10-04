@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import os
 from collections.abc import Callable
 
@@ -9,6 +10,7 @@ import numpy as np
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from faster_whisper import WhisperModel
 
+from .cuda import register_cuda_libraries
 from .quality import TranscriptStabilizer, initial_prompt, is_hallucination
 from .streaming import (
     AudioAccumulator,
@@ -36,12 +38,33 @@ FINAL_MODEL_SIZE = os.getenv("ASR_FINAL_MODEL", "small")
 DEVICE = os.getenv("ASR_DEVICE", "cpu")
 COMPUTE_TYPE = os.getenv("ASR_COMPUTE_TYPE", "float16" if DEVICE == "cuda" else "int8")
 
-partial_model = WhisperModel(
-    PARTIAL_MODEL_SIZE, device=DEVICE, compute_type=COMPUTE_TYPE, cpu_threads=CPU_THREADS
-)
-final_model = WhisperModel(
-    FINAL_MODEL_SIZE, device=DEVICE, compute_type=COMPUTE_TYPE, cpu_threads=CPU_THREADS
-)
+if DEVICE == "cuda" and not register_cuda_libraries():
+    # Lebih baik jalan lebih lambat di CPU daripada mati diam-diam saat
+    # inferensi pertama.
+    logging.getLogger("asr").warning(
+        "Pustaka CUDA ctranslate2 tidak ditemukan; memakai CPU. "
+        "Pasang PyTorch versi CUDA, atau biarkan ASR_DEVICE kosong."
+    )
+    DEVICE, COMPUTE_TYPE = "cpu", "int8"
+
+
+def _load(size: str) -> WhisperModel:
+    """Muat model; turun ke CPU kalau GPU-nya menolak."""
+    global DEVICE, COMPUTE_TYPE
+    try:
+        return WhisperModel(
+            size, device=DEVICE, compute_type=COMPUTE_TYPE, cpu_threads=CPU_THREADS
+        )
+    except Exception:  # noqa: BLE001 - driver/DLL bermasalah
+        if DEVICE == "cpu":
+            raise
+        logging.getLogger("asr").exception("Gagal memuat %s di GPU; memakai CPU", size)
+        DEVICE, COMPUTE_TYPE = "cpu", "int8"
+        return WhisperModel(size, device="cpu", compute_type="int8", cpu_threads=CPU_THREADS)
+
+
+partial_model = _load(PARTIAL_MODEL_SIZE)
+final_model = _load(FINAL_MODEL_SIZE)
 model_lock = asyncio.Lock()
 
 SAMPLE_RATE = 16_000
@@ -108,12 +131,21 @@ async def transcription_worker(
         else:
             transcriber = transcriber_override
 
-        async with model_lock:
-            text, latency_ms = await run_inference(
-                transcriber,
-                job.audio,
-                beam_size=beam_size,
+        try:
+            async with model_lock:
+                text, latency_ms = await run_inference(
+                    transcriber,
+                    job.audio,
+                    beam_size=beam_size,
+                )
+        except Exception as err:  # noqa: BLE001
+            # Tanpa ini worker mati diam-diam dan layar menunggu selamanya.
+            logging.getLogger("asr").exception("Transkripsi gagal")
+            await websocket.send_json(
+                {"type": "error", "message": f"Transkripsi gagal: {err}"}
             )
+            await websocket.send_json({"type": "status", "status": "idle"})
+            continue
 
         if jobs.is_obsolete(job):
             continue
