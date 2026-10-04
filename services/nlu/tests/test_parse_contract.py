@@ -78,6 +78,16 @@ def test_reference_order_keeps_ordinal_in_menu_ref_slot() -> None:
     }
 
 
+def test_taste_question_is_a_recommendation_with_a_taste_slot() -> None:
+    result = _parse_with_rules("yang manis apa?")
+
+    assert result["intent"] == "recommendation"
+    assert {slot["type"]: slot["value"] for slot in result["slots"]} == {
+        "variant": "manis",
+    }
+    assert result["needs_review"] is False
+
+
 def test_spoken_order_summary_is_classified_as_order_summary() -> None:
     result = _parse_with_rules("udah, bacain pesanannya")
 

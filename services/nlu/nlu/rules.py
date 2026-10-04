@@ -45,6 +45,7 @@ REF_PHRASES: dict[str, str] = {
 }
 
 VARIANT_KEYWORDS: tuple[str, ...] = (
+    "manis",
     "pedas",
     "pedes",
     "original",
@@ -84,7 +85,7 @@ INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     ("confirm_order", ("itu aja", "itu saja", "cukup", "udah itu", "sudah itu", "ya benar", "iya betul", "oke lanjut", "lanjut bayar", "fix", "that's all", "thats all")),
-    ("recommendation", ("rekomendasi", "enaknya", "paling laris", "andalan", "saran", "yang murah", "yang seger")),
+    ("recommendation", ("rekomendasi", "enaknya", "paling laris", "andalan", "saran", "yang murah", "yang seger", "yang manis")),
     ("remove_item", ("hapus", "batalin", "batal", "nggak jadi", "buang", "dihapus")),
     ("update_quantity", ("jadiin", "jadi", "ubah", "kurangi", "tambah")),
     ("update_note", ("ganti", "ubah")),
