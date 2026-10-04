@@ -20,19 +20,33 @@ from nlu.menu import load_menu  # noqa: E402
 
 
 def split(samples: list[Sample], ratios: tuple[float, float, float]) -> dict[str, list[Sample]]:
-    """Split stratified per intent supaya tiap bagian punya semua intent."""
-    by_intent: dict[str, list[Sample]] = {}
+    """Bagi per intent, DENGAN SATUAN KALIMAT UNIK — bukan per baris.
+
+    Intent tanpa slot (`repeat`, `greeting`) hanya punya belasan bentuk unik,
+    sementara kuotanya ratusan, jadi banyak baris yang teksnya kembar. Kalau
+    pembagian dilakukan per baris, kalimat yang sama tersebar ke train dan test
+    sekaligus: 37% test pernah bocor ke data latih dan membuat akurasi tampak
+    0,998 padahal model sebagian hanya menghafal.
+
+    Di sini satu teks hanya boleh berada di satu bagian.
+    """
+    by_intent: dict[str, dict[str, list[Sample]]] = {}
     for s in samples:
-        by_intent.setdefault(s.intent, []).append(s)
+        by_intent.setdefault(s.intent, {}).setdefault(s.text, []).append(s)
 
     out: dict[str, list[Sample]] = {"train": [], "val": [], "test": []}
-    for group in by_intent.values():
-        n = len(group)
-        n_train = int(n * ratios[0])
-        n_val = int(n * ratios[1])
-        out["train"] += group[:n_train]
-        out["val"] += group[n_train : n_train + n_val]
-        out["test"] += group[n_train + n_val :]
+    for groups in by_intent.values():
+        texts = list(groups)  # urutannya sudah teracak oleh generator
+        n = len(texts)
+        n_train = max(1, int(n * ratios[0]))
+        n_val = max(1, int(n * ratios[1])) if n - n_train >= 2 else 0
+        for name, chunk in (
+            ("train", texts[:n_train]),
+            ("val", texts[n_train : n_train + n_val]),
+            ("test", texts[n_train + n_val :]),
+        ):
+            for text in chunk:
+                out[name] += groups[text]
     return out
 
 
@@ -86,6 +100,14 @@ def main() -> None:
                 tag[2:] for s in samples for tag in s.tags if tag.startswith("B-")
             ).most_common()
         ),
+        "unique_texts": len({s.text for s in samples}),
+        "leakage_check": {
+            name: sum(
+                1 for r in rows if r.text in {t.text for t in parts["train"]}
+            )
+            for name, rows in parts.items()
+            if name != "train"
+        },
         "noisy": sum(s.noisy for s in samples),
         "code_mixed": sum(s.code_mixed for s in samples),
     }
@@ -96,6 +118,8 @@ def main() -> None:
     print(f"Dataset ditulis ke {args.out}")
     print(f"  total      : {len(samples)} (diminta {args.total})")
     print(f"  split      : {meta['counts']}")
+    print(f"  teks unik  : {meta['unique_texts']}")
+    print(f"  kebocoran  : {meta['leakage_check']}  (harus 0 semua)")
     print(f"  noise ASR  : {meta['noisy']}  campur kode: {meta['code_mixed']}")
     print("  intent     :")
     for intent, count in meta["intent_distribution"].items():
