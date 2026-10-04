@@ -10,12 +10,19 @@ import type { Env } from '../config/env.schema';
 
 const NLU_TIMEOUT_MS = 5_000;
 
+/**
+ * Client HTTP ke service NLU Python (POST /parse). Tugasnya kirim teks dan
+ * mengembalikan prediksi intent/slot yang SUDAH divalidasi ke kontrak bersama.
+ * Setiap mode kegagalan dipetakan ke exception HTTP yang jelas.
+ */
 @Injectable()
 export class NluClientService {
   constructor(private readonly config: ConfigService<Env, true>) {}
 
   async predict(text: string, sessionId: string): Promise<NluPrediction> {
     const baseUrl = this.config.get('NLU_URL', { infer: true });
+
+    // 1) Panggil NLU dengan batas waktu 5 detik. Timeout -> 504, gagal konek -> 503.
     let response: Response;
     try {
       response = await fetch(new URL('/parse', baseUrl).toString(), {
@@ -31,10 +38,12 @@ export class NluClientService {
       throw new ServiceUnavailableException('NLU service is unavailable');
     }
 
+    // 2) Status non-2xx dari NLU -> 502 (NLU bermasalah, bukan request kita).
     if (!response.ok) {
       throw new BadGatewayException(`NLU service returned HTTP ${response.status}`);
     }
 
+    // 3) Body harus JSON valid.
     let body: unknown;
     try {
       body = await response.json();
@@ -42,6 +51,7 @@ export class NluClientService {
       throw new BadGatewayException('NLU service returned malformed JSON');
     }
 
+    // 4) Dan harus cocok dengan kontrak NluPrediction (jaga agar bentuk stabil).
     const prediction = NluPredictionSchema.safeParse(body);
     if (!prediction.success) {
       throw new BadGatewayException('NLU response does not match the shared contract');
@@ -52,9 +62,6 @@ export class NluClientService {
 
 function isTimeout(error: unknown): boolean {
   return (
-    typeof error === 'object' &&
-    error !== null &&
-    'name' in error &&
-    error.name === 'TimeoutError'
+    typeof error === 'object' && error !== null && 'name' in error && error.name === 'TimeoutError'
   );
 }

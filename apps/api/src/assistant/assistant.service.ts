@@ -31,7 +31,13 @@ import {
   repeatResponse,
 } from './response-templates';
 
+// Ambang keyakinan NLU. Di bawah ini sistem tidak berani mengeksekusi tool;
+// ia minta klarifikasi daripada menebak maksud customer.
 const MIN_CONFIDENCE = 0.7;
+
+// Kamus penerjemah: status order di DB -> phase yang ditampilkan ke customer.
+// (3 status dapur submitted/preparing/ready semuanya tampil sebagai 'submitted'
+// karena dari sisi customer order sudah "dikirim ke dapur".)
 const STATUS_TO_PHASE: Record<OrderStatus, AssistantPhase> = {
   draft: 'collecting',
   awaiting_confirmation: 'awaiting_confirmation',
@@ -53,17 +59,29 @@ export class AssistantService {
     private readonly orderActions: OrderActionService,
   ) {}
 
+  /**
+   * Pintu masuk SATU giliran percakapan. Dipanggil sekali setiap customer
+   * selesai mengucapkan satu kalimat (satu final transcript).
+   * Alur besar: ambil memori -> tanya NLU -> cek duplikat -> cek keyakinan ->
+   * route ke handler -> jalankan tool -> simpan memori -> balikan respons.
+   */
   async handleTurn(input: AssistantTurnRequest): Promise<AssistantTurnResponse> {
+    // 1) Ambil "ingatan" percakapan dari Redis (phase, rekomendasi terakhir, dll).
     const savedContext = await this.sessions.get(input.sessionId);
     if (!savedContext) throw new NotFoundException('Session not found');
 
+    // 2) Tanya NLU: "kalimat ini maksudnya apa?" -> dapat intent + slot + confidence.
     const prediction = await this.nlu.predict(input.text, input.sessionId);
+
+    // 3) "Kartu identitas" turn yang dibawa ke setiap tool (siapa, turn mana, request mana).
     const toolContext: ToolContext = {
       sessionId: input.sessionId,
       turnId: input.turnId,
       requestId: input.requestId,
     };
 
+    // 4) Guard duplikat: kalau requestId ini sudah pernah diproses (customer
+    //    ngomong 2x / retry), jangan proses lagi -> balikan respons aman.
     if (savedContext.last_processed_request_id === input.requestId) {
       return {
         turnId: input.turnId,
@@ -76,6 +94,7 @@ export class AssistantService {
       };
     }
 
+    // 5) Variabel kerja yang diisi selama turn ini lalu dipakai untuk respons + simpan context.
     let responseText = '';
     let executedTool: ToolName | null = null;
     let needsClarification = false;
@@ -83,20 +102,34 @@ export class AssistantService {
     let recommendations = savedContext.last_recommendations;
     let lastMentionedItemId = savedContext.last_mentioned_item_id;
 
+    // 6) Guard keyakinan: kalau NLU ragu (< 0.7) atau menandai perlu dicek,
+    //    jangan eksekusi apa pun -> minta customer perjelas.
     if (prediction.confidence < MIN_CONFIDENCE || prediction.needs_review) {
       responseText = clarificationResponse();
       needsClarification = true;
     } else {
+      // 7) Terjemahkan intent NLU jadi route (mis. add_order -> add_items).
       const route = routeIntent(prediction.intent);
+
+      // 7a) Kasus khusus "yang pertama/yang tadi" (slot menu_ref) saat menambah:
+      //     item dirujuk dari rekomendasi terakhir di memori, bukan disebut namanya.
       const menuRef = this.slot(prediction, 'menu_ref');
       if (menuRef && route === 'add_items') {
-        const itemId = this.resolveReference(menuRef, savedContext.last_recommendations, lastMentionedItemId);
+        const itemId = this.resolveReference(
+          menuRef,
+          savedContext.last_recommendations,
+          lastMentionedItemId,
+        );
         const quantity = this.quantity(prediction) ?? 1;
         if (itemId && savedContext.phase === 'collecting') {
-          updatedOrder = await this.runTool('add_items', {
-            requestId: input.requestId,
-            items: [{ menuItemId: itemId, quantity }],
-          }, toolContext);
+          updatedOrder = await this.runTool(
+            'add_items',
+            {
+              requestId: input.requestId,
+              items: [{ menuItemId: itemId, quantity }],
+            },
+            toolContext,
+          );
           executedTool = 'add_items';
           lastMentionedItemId = itemId;
           responseText = addedResponse(updatedOrder);
@@ -105,6 +138,9 @@ export class AssistantService {
           needsClarification = true;
         }
       } else {
+        // 7b) Jalur normal: serahkan ke handleRoute() sesuai route. Callback di
+        //     bawah dipanggil kalau route menghasilkan daftar menu, untuk
+        //     mengingat rekomendasi (dipakai saat customer bilang "yang pertama").
         const result = await this.handleRoute(
           route,
           input,
@@ -130,8 +166,13 @@ export class AssistantService {
       }
     }
 
+    // 8) Tentukan order & phase terkini. Kalau tool tadi tidak mengubah order,
+    //    baca ulang dari Postgres (sumber kebenaran).
     const currentOrder = updatedOrder ?? (await this.orders.findBySessionId(input.sessionId));
     const phase = currentOrder ? STATUS_TO_PHASE[currentOrder.status] : savedContext.phase;
+
+    // 9) Simpan kembali memori percakapan ke Redis: phase, versi, rekomendasi,
+    //    requestId yang baru diproses, dan 2 baris transkrip (customer + assistant).
     await this.sessions.patch(input.sessionId, {
       order_id: currentOrder?.id ?? savedContext.order_id,
       phase,
@@ -146,6 +187,7 @@ export class AssistantService {
       ],
     });
 
+    // 10) Balikan hasil turn ke controller -> dikirim ke browser (teks + order + phase).
     return {
       turnId: input.turnId,
       prediction,
@@ -157,6 +199,12 @@ export class AssistantService {
     };
   }
 
+  /**
+   * Memutuskan APA yang dilakukan untuk tiap route, lalu menjalankan tool yang
+   * sesuai dan menyusun teks respons. Satu turn menjalankan maksimal satu
+   * mutation. Setiap cabang memvalidasi prasyaratnya sendiri (mis. mutasi hanya
+   * boleh saat phase 'collecting', confirm hanya saat 'awaiting_confirmation').
+   */
   private async handleRoute(
     route: ReturnType<typeof routeIntent>,
     input: AssistantTurnRequest,
@@ -172,14 +220,21 @@ export class AssistantService {
     lastMentionedItemId?: string | null;
   }> {
     switch (route) {
+      // Sapaan: balas template, tanpa tool.
       case 'greeting':
         return this.result(greetingResponse());
+      // "Ulangi": bacakan lagi respons assistant terakhir dari transkrip.
       case 'repeat':
         return this.result(
-          repeatResponse([...context.recent_turns].reverse().find((turn) => turn.speaker === 'assistant')?.text),
+          repeatResponse(
+            [...context.recent_turns].reverse().find((turn) => turn.speaker === 'assistant')?.text,
+          ),
         );
+      // Tidak jelas: minta klarifikasi, tanpa tool.
       case 'clarify':
         return this.result(clarificationResponse(), null, true);
+      // Tanya menu / minta rekomendasi: dua-duanya cari menu di DB (read-only),
+      // jawab pakai template. Tidak ada LLM. Hasil menu diingat untuk "yang pertama".
       case 'read_menu':
       case 'recommendation': {
         const menuSlot = this.slot(prediction, 'menu');
@@ -193,21 +248,25 @@ export class AssistantService {
         }
         if (input.text.toLocaleLowerCase('id').includes('promo')) {
           items = await this.runTool('get_specials', {}, toolContext);
-        } else if (numberSlot?.display_number !== null && numberSlot?.display_number !== undefined) {
+        } else if (
+          numberSlot?.display_number !== null &&
+          numberSlot?.display_number !== undefined
+        ) {
           items = await this.runTool('search_menu', {}, toolContext);
           items = items.filter((item) => item.displayNumber === numberSlot.display_number);
         } else if (menuSlot) {
-          items = await this.runTool(
-            'search_menu',
-            { query: String(menuSlot.value) },
-            toolContext,
-          );
+          items = await this.runTool('search_menu', { query: String(menuSlot.value) }, toolContext);
         } else {
           items = await this.runTool('search_menu', {}, toolContext);
         }
         this.remember(items, rememberRecommendations);
-        return this.result(menuResponse(items), input.text.toLocaleLowerCase('id').includes('promo') ? 'get_specials' : 'search_menu');
+        return this.result(
+          menuResponse(items),
+          input.text.toLocaleLowerCase('id').includes('promo') ? 'get_specials' : 'search_menu',
+        );
       }
+      // Tambah item: hanya saat masih mengumpulkan pesanan. Cari menu yang
+      // dimaksud dari slot, ambil quantity + catatan, lalu panggil tool add_items.
       case 'add_items': {
         if (context.phase !== 'collecting') return this.result(clarificationResponse(), null, true);
         const menuSlot = this.slot(prediction, 'menu') ?? this.slot(prediction, 'menu_number');
@@ -217,15 +276,23 @@ export class AssistantService {
         const note = this.slot(prediction, 'variant');
         const request: ToolInput<'add_items'> = {
           requestId: input.requestId,
-          items: [{
-            menuItemId: item.id,
-            quantity,
-            ...(note && typeof note.value === 'string' ? { modifierNotes: note.value } : {}),
-          }],
+          items: [
+            {
+              menuItemId: item.id,
+              quantity,
+              ...(note && typeof note.value === 'string' ? { modifierNotes: note.value } : {}),
+            },
+          ],
         };
         const order = await this.runTool('add_items', request, toolContext);
-        return { ...this.result(addedResponse(order), 'add_items', false, order), lastMentionedItemId: item.id };
+        return {
+          ...this.result(addedResponse(order), 'add_items', false, order),
+          lastMentionedItemId: item.id,
+        };
       }
+      // Ubah pesanan (hapus/jumlah/catatan): hanya saat 'collecting'. Cari menu
+      // yang dimaksud, pastikan hanya 1 baris order yang cocok (kalau ambigu ->
+      // klarifikasi), lalu panggil tool mutasi yang sesuai.
       case 'remove_item':
       case 'update_quantity':
       case 'update_note': {
@@ -237,40 +304,81 @@ export class AssistantService {
         if (matches.length !== 1) return this.result(clarificationResponse(), null, true);
         const orderItemId = matches[0].id;
         if (route === 'remove_item') {
-          const updated = await this.runTool('remove_item', { requestId: input.requestId, orderItemId }, toolContext);
-          return this.result(`Sudah dihapus. ${orderResponse(updated)}`, 'remove_item', false, updated);
+          const updated = await this.runTool(
+            'remove_item',
+            { requestId: input.requestId, orderItemId },
+            toolContext,
+          );
+          return this.result(
+            `Sudah dihapus. ${orderResponse(updated)}`,
+            'remove_item',
+            false,
+            updated,
+          );
         }
         if (route === 'update_quantity') {
           const quantity = this.quantity(prediction);
           if (!quantity) return this.result(clarificationResponse(), null, true);
-          const updated = await this.runTool('update_quantity', { requestId: input.requestId, orderItemId, quantity }, toolContext);
-          return this.result(`Jumlah pesanan sudah diperbarui. ${orderResponse(updated)}`, 'update_quantity', false, updated);
+          const updated = await this.runTool(
+            'update_quantity',
+            { requestId: input.requestId, orderItemId, quantity },
+            toolContext,
+          );
+          return this.result(
+            `Jumlah pesanan sudah diperbarui. ${orderResponse(updated)}`,
+            'update_quantity',
+            false,
+            updated,
+          );
         }
         const note = this.slot(prediction, 'variant');
-        if (!note || typeof note.value !== 'string') return this.result(clarificationResponse(), null, true);
-        const updated = await this.runTool('update_note', {
-          requestId: input.requestId,
-          orderItemId,
-          modifierNotes: note.value,
-        }, toolContext);
-        return this.result(`Catatan pesanan sudah diperbarui. ${orderResponse(updated)}`, 'update_note', false, updated);
+        if (!note || typeof note.value !== 'string')
+          return this.result(clarificationResponse(), null, true);
+        const updated = await this.runTool(
+          'update_note',
+          {
+            requestId: input.requestId,
+            orderItemId,
+            modifierNotes: note.value,
+          },
+          toolContext,
+        );
+        return this.result(
+          `Catatan pesanan sudah diperbarui. ${orderResponse(updated)}`,
+          'update_note',
+          false,
+          updated,
+        );
       }
+      // "Bacain pesanan": baca order; kalau masih draft, pindahkan ke
+      // awaiting_confirmation (prepareSummary) dan tambahkan ajakan "iya, kirim".
       case 'prepare_summary': {
         const summary = await this.runTool('get_order_summary', {}, toolContext);
         if (!summary) return this.result(emptyOrderResponse(), 'get_order_summary');
-        const order = summary.status === 'draft'
-          ? await this.orderActions.prepareSummary({ sessionId: input.sessionId })
-          : summary;
-        const responseText = order.status === 'awaiting_confirmation'
-          ? `${orderResponse(order)}\nKalau sudah benar, bilang “iya, kirim”.`
-          : orderResponse(order);
+        const order =
+          summary.status === 'draft'
+            ? await this.orderActions.prepareSummary({ sessionId: input.sessionId })
+            : summary;
+        const responseText =
+          order.status === 'awaiting_confirmation'
+            ? `${orderResponse(order)}\nKalau sudah benar, bilang “iya, kirim”.`
+            : orderResponse(order);
         return this.result(responseText, 'get_order_summary', false, order);
       }
+      // "Iya, kirim": hanya diterima saat phase 'awaiting_confirmation'. "Iya"
+      // di luar itu -> klarifikasi (mencegah order terkirim tanpa diringkas dulu).
       case 'confirm_order': {
-        if (context.phase !== 'awaiting_confirmation') return this.result(clarificationResponse(), null, true);
-        const order = await this.runTool('confirm_order', { requestId: input.requestId }, toolContext);
+        if (context.phase !== 'awaiting_confirmation')
+          return this.result(clarificationResponse(), null, true);
+        const order = await this.runTool(
+          'confirm_order',
+          { requestId: input.requestId },
+          toolContext,
+        );
         return this.result(confirmationResponse(order), 'confirm_order', false, order);
       }
+      // "Batal": batalkan order kalau ada. cancelOrder TIDAK menulis order_action
+      // (enum ERD tak punya cancel_order) dan idempotent lewat cek status.
       case 'cancel_order': {
         const existing = await this.orders.findBySessionId(input.sessionId);
         if (!existing) return this.result(emptyOrderResponse());
@@ -280,6 +388,7 @@ export class AssistantService {
     }
   }
 
+  // Pembungkus kecil agar tiap cabang handleRoute mengembalikan bentuk yang sama.
   private result(
     responseText: string,
     executedTool: ToolName | null = null,
@@ -289,6 +398,9 @@ export class AssistantService {
     return { responseText, executedTool, needsClarification, order };
   }
 
+  // Memetakan sebuah slot menu dari NLU ke satu MenuItem di DB. Prioritas:
+  // UUID eksplisit -> nomor display -> cocokkan nama/alias persis. Null kalau
+  // tidak ada / ambigu (lebih dari satu nama sama persis).
   private async resolveMenuItem(slot: NluSlot, context: ToolContext): Promise<MenuItem | null> {
     const items = await this.runTool(
       'search_menu',
@@ -306,6 +418,8 @@ export class AssistantService {
     return exact.length === 1 ? exact[0] : null;
   }
 
+  // Menyelesaikan rujukan percakapan ("yang pertama", "yang tadi") ke sebuah
+  // menu_item_id, berdasarkan rekomendasi terakhir yang disimpan di memori.
   private resolveReference(
     slot: NluSlot,
     recommendations: { rank: number; menu_item_id: string; name: string }[],
@@ -320,10 +434,12 @@ export class AssistantService {
     return recommendations.find((item) => item.rank === rank)?.menu_item_id ?? null;
   }
 
+  // Ambil slot pertama bertipe tertentu dari hasil NLU (mis. 'menu', 'quantity').
   private slot(prediction: NluPrediction, type: NluSlot['type']): NluSlot | undefined {
     return prediction.slots.find((slot) => slot.type === type);
   }
 
+  // Ambil nilai quantity dari slot sebagai angka (menerima angka maupun string digit).
   private quantity(prediction: NluPrediction): number | undefined {
     const value = this.slot(prediction, 'quantity')?.value;
     if (typeof value === 'number') return value;
@@ -331,10 +447,12 @@ export class AssistantService {
     return undefined;
   }
 
+  // Simpan maksimal 5 menu teratas sebagai rekomendasi (untuk rujukan "yang pertama").
   private remember(items: MenuItem[], remember: (items: MenuItem[]) => void): void {
     remember(items.slice(0, 5));
   }
 
+  // Jalankan satu tool lewat executor dan kembalikan datanya saja (buang metadata).
   private async runTool<Name extends ToolName>(
     name: Name,
     input: ToolInput<Name>,
