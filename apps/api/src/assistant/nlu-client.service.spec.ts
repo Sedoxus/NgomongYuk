@@ -1,6 +1,7 @@
 import { BadGatewayException, GatewayTimeoutException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { NluPrediction } from '@ngomongyuk/contracts';
+import type { Env } from '../config/env.schema';
 import { NluClientService } from './nlu-client.service';
 
 const prediction: NluPrediction = {
@@ -23,7 +24,7 @@ describe('NluClientService', () => {
     jest.clearAllMocks();
     client = new NluClientService({
       get: () => 'http://nlu.test/',
-    } as unknown as ConfigService);
+    } as unknown as ConfigService<Env, true>);
   });
 
   it('posts text to /parse and validates the shared prediction response', async () => {

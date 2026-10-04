@@ -1,10 +1,13 @@
 import { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import type { NluPrediction } from '@ngomongyuk/contracts';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import { AppModule } from '../src/app.module';
+import type { Env } from '../src/config/env.schema';
+import { configureApp } from '../src/bootstrap/configure-app';
 import { NluClientService } from '../src/assistant/nlu-client.service';
 import { ToolExecutorService } from '../src/assistant/tool-executor.service';
 import { RedisService } from '../src/redis/redis.service';
@@ -21,6 +24,8 @@ describe('Assistant turns (HTTP integration)', () => {
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleFixture.createNestApplication();
+    const config = app.get(ConfigService<Env, true>);
+    configureApp(app, { WEB_ORIGIN: config.get('WEB_ORIGIN', { infer: true }) });
     await app.init();
     nlu = app.get(NluClientService);
     tools = app.get(ToolExecutorService);
