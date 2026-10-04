@@ -20,6 +20,12 @@
 - ASR is local and pretrained for MVP; Deep Learning work fine-tunes IndoBERT for intent and slot extraction.
 - MVP excludes payments, cashier, receipts, full inventory, sales reports, multi-role login, external POS, ASR fine-tuning, and LLM fine-tuning.
 
+## Penyesuaian scope web MVP — 4 Oktober 2026
+
+Untuk acceptance implementasi web saat ini, ikuti [Batasan operasional MVP di plan implementasi](web_mvp_implementation_plan.MD#batasan-operasional-mvp--disepakati-4-oktober-2026): satu alur pemesanan aktif dengan request berurutan, harga tetap selama sesi, confirmation memakai phase Redis/status Postgres tanpa mewajibkan `pending_action`, dan belum ada expiry otomatis. Repricing/persetujuan ulang setelah perubahan harga serta hardening retry/concurrency confirmation ditunda; transaction, unique constraint, idempotency, dan guard confirmation tetap wajib.
+
+Checklist `pending_action` dan ringkasan harga baru pada Task 12–13 di bawah tetap menjadi target lanjutan, bukan blocker scope web MVP tersebut. Task 08 di `web_mvp_implementation_plan.MD` diterima untuk lanjut sesuai batasan ini; poin yang ditunda belum dinyatakan terimplementasi.
+
 ## File map
 
 - `apps/api/prisma/schema.prisma` and `apps/api/prisma/migrations/`: ERD schema and migration history.

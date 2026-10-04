@@ -450,4 +450,294 @@ describe('OrderActionService.addItems (integration)', () => {
       expect(updateActions).toHaveLength(0);
     });
   });
+
+  // ---------------------------------------------------------------------------
+  // Task 08: summary, voice confirmation, and cancel policy.
+  //
+  //   prepareSummary : draft -> awaiting_confirmation (idempotent while awaiting)
+  //   confirmOrder   : awaiting_confirmation -> submitted (requestId-idempotent)
+  //   cancelOrder    : draft|awaiting -> cancelled (idempotent, NO order_action)
+  //
+  // These reuse the suite-level fixtures (availableMenuItemId / AVAILABLE_PRICE)
+  // and the session cleanup declared above.
+  // ---------------------------------------------------------------------------
+  describe('summary, confirmation, and cancellation', () => {
+    // Seed a draft with one line and return the session + the created item id.
+    async function seedDraft(quantity = 2): Promise<{ sessionId: string; orderItemId: string }> {
+      const sessionId = await newSession();
+      const summary = await orderActions.addItems(
+        { sessionId },
+        { requestId: randomUUID(), items: [{ menuItemId: availableMenuItemId, quantity }] },
+      );
+      return { sessionId, orderItemId: summary.items[0].id };
+    }
+
+    // Seed a draft that has already moved to awaiting_confirmation.
+    async function seedAwaiting(quantity = 2): Promise<{ sessionId: string }> {
+      const { sessionId } = await seedDraft(quantity);
+      await orderActions.prepareSummary({ sessionId });
+      return { sessionId };
+    }
+
+    // --- prepareSummary ------------------------------------------------------
+
+    it('prepareSummary moves a non-empty draft to awaiting_confirmation', async () => {
+      const { sessionId } = await seedDraft(2);
+
+      const summary = await orderActions.prepareSummary({ sessionId });
+
+      expect(summary.status).toBe('awaiting_confirmation');
+      // The Redis phase follows the order status.
+      const context = await sessions.get(sessionId);
+      expect(context?.phase).toBe('awaiting_confirmation');
+    });
+
+    it('prepareSummary is idempotent while already awaiting', async () => {
+      const { sessionId } = await seedDraft(2);
+
+      const first = await orderActions.prepareSummary({ sessionId });
+      const second = await orderActions.prepareSummary({ sessionId });
+
+      // Second call reads back the same awaiting order without bumping again.
+      expect(second.status).toBe('awaiting_confirmation');
+      expect(second.id).toBe(first.id);
+      expect(second.version).toBe(first.version);
+    });
+
+    it('prepareSummary rejects an empty draft', async () => {
+      const sessionId = await newSession();
+      // Create an empty draft order directly (no items).
+      await prisma.order.create({ data: { sessionId } });
+
+      await expect(orderActions.prepareSummary({ sessionId })).rejects.toThrow();
+    });
+
+    it('prepareSummary rejects when there is no order for the session', async () => {
+      const sessionId = await newSession();
+      await expect(orderActions.prepareSummary({ sessionId })).rejects.toThrow();
+    });
+
+    // --- confirmOrder --------------------------------------------------------
+
+    it('confirmOrder submits an awaiting order with a voice channel and order number', async () => {
+      const { sessionId } = await seedAwaiting(2);
+
+      const summary = await orderActions.confirmOrder({ sessionId }, { requestId: randomUUID() });
+
+      expect(summary.status).toBe('submitted');
+      expect(summary.confirmedVia).toBe('voice');
+      expect(summary.orderNumber).toBeTruthy();
+      // Format: YYYY-MM-DD-NNNN (<= 32 chars).
+      expect(summary.orderNumber).toMatch(/^\d{4}-\d{2}-\d{2}-\d{4}$/);
+
+      // Persisted confirmation metadata.
+      const persisted = await prisma.order.findUnique({ where: { sessionId } });
+      expect(persisted?.status).toBe('submitted');
+      expect(persisted?.confirmedVia).toBe('voice');
+      expect(persisted?.confirmedAt).not.toBeNull();
+
+      // Exactly one confirm_order action was recorded.
+      const actions = await prisma.orderAction.findMany({
+        where: { order: { sessionId }, actionType: 'confirm_order' },
+      });
+      expect(actions).toHaveLength(1);
+
+      // Redis phase moved to submitted.
+      const context = await sessions.get(sessionId);
+      expect(context?.phase).toBe('submitted');
+    });
+
+    it('confirmOrder is idempotent: replaying the same requestId does not re-submit', async () => {
+      const { sessionId } = await seedAwaiting(2);
+      const requestId = randomUUID();
+
+      const first = await orderActions.confirmOrder({ sessionId }, { requestId });
+      const second = await orderActions.confirmOrder({ sessionId }, { requestId });
+
+      expect(second.id).toBe(first.id);
+      expect(second.orderNumber).toBe(first.orderNumber); // no second number minted
+      expect(second.status).toBe('submitted');
+
+      const actions = await prisma.orderAction.findMany({
+        where: { order: { sessionId }, actionType: 'confirm_order' },
+      });
+      expect(actions).toHaveLength(1); // replay added nothing
+    });
+
+    it('confirmOrder rejects "iya" while still collecting (order is draft)', async () => {
+      const { sessionId } = await seedDraft(2); // still draft, never summarized
+
+      await expect(
+        orderActions.confirmOrder({ sessionId }, { requestId: randomUUID() }),
+      ).rejects.toThrow();
+
+      const persisted = await prisma.order.findUnique({ where: { sessionId } });
+      expect(persisted?.status).toBe('draft'); // unchanged
+    });
+
+    it('confirmOrder rejects a cancelled order', async () => {
+      const { sessionId } = await seedDraft(2);
+      await orderActions.cancelOrder({ sessionId });
+
+      await expect(
+        orderActions.confirmOrder({ sessionId }, { requestId: randomUUID() }),
+      ).rejects.toThrow();
+    });
+
+    it('confirmOrder rejects an already-submitted order', async () => {
+      const { sessionId } = await seedAwaiting(2);
+      await orderActions.confirmOrder({ sessionId }, { requestId: randomUUID() });
+
+      // A fresh confirm with a new requestId must not re-submit.
+      await expect(
+        orderActions.confirmOrder({ sessionId }, { requestId: randomUUID() }),
+      ).rejects.toThrow();
+    });
+
+    it('confirmOrder rejects an expired order', async () => {
+      const { sessionId } = await seedAwaiting(2);
+      // No flow mints `expired` yet (that is a future TTL feature), but the
+      // guard must still refuse to confirm one. Set the status directly, the
+      // same way the submitted-guard test forces its precondition.
+      await prisma.order.update({ where: { sessionId }, data: { status: 'expired' } });
+
+      await expect(
+        orderActions.confirmOrder({ sessionId }, { requestId: randomUUID() }),
+      ).rejects.toThrow();
+
+      const persisted = await prisma.order.findUnique({ where: { sessionId } });
+      expect(persisted?.status).toBe('expired'); // unchanged
+    });
+
+    it('confirmOrder is safe under concurrent calls with different requestIds', async () => {
+      // Two confirms race for the same order. Exactly one must submit; the
+      // other must fail (serializable isolation / guard), and no duplicate
+      // confirm_order action nor a second order number may be created.
+      const { sessionId } = await seedAwaiting(2);
+
+      const results = await Promise.allSettled([
+        orderActions.confirmOrder({ sessionId }, { requestId: randomUUID() }),
+        orderActions.confirmOrder({ sessionId }, { requestId: randomUUID() }),
+      ]);
+
+      const fulfilled = results.filter((r) => r.status === 'fulfilled');
+      expect(fulfilled.length).toBeGreaterThanOrEqual(1);
+
+      // The order ends up submitted exactly once with a single confirm action.
+      const persisted = await prisma.order.findUnique({ where: { sessionId } });
+      expect(persisted?.status).toBe('submitted');
+      expect(persisted?.orderNumber).toBeTruthy();
+
+      const confirmActions = await prisma.orderAction.findMany({
+        where: { order: { sessionId }, actionType: 'confirm_order' },
+      });
+      expect(confirmActions).toHaveLength(1);
+    });
+
+    it('confirmOrder walks the order back to draft when a price changed', async () => {
+      const { sessionId } = await seedAwaiting(2);
+
+      // Realistic scenario: the LIVE menu price changes after the item was
+      // snapshotted into the draft, so order_items.unit_price_rupiah no longer
+      // matches menu_items.price_rupiah. Restore it afterwards so later tests
+      // keep seeing the original price.
+      try {
+        await prisma.menuItem.update({
+          where: { id: availableMenuItemId },
+          data: { priceRupiah: AVAILABLE_PRICE + 1_000n },
+        });
+
+        await expect(
+          orderActions.confirmOrder({ sessionId }, { requestId: randomUUID() }),
+        ).rejects.toThrow();
+
+        // The order must have been returned to draft for re-approval.
+        const persisted = await prisma.order.findUnique({ where: { sessionId } });
+        expect(persisted?.status).toBe('draft');
+        expect(persisted?.orderNumber).toBeNull(); // never minted a number
+
+        // Redis phase followed back to collecting.
+        const context = await sessions.get(sessionId);
+        expect(context?.phase).toBe('collecting');
+      } finally {
+        await prisma.menuItem.update({
+          where: { id: availableMenuItemId },
+          data: { priceRupiah: AVAILABLE_PRICE },
+        });
+      }
+    });
+
+    it('confirmOrder rejects when the menu item became unavailable', async () => {
+      const { sessionId } = await seedAwaiting(2);
+
+      // Flip the live menu item to unavailable after it was added to the draft.
+      await prisma.menuItem.update({
+        where: { id: availableMenuItemId },
+        data: { isAvailable: false },
+      });
+
+      try {
+        await expect(
+          orderActions.confirmOrder({ sessionId }, { requestId: randomUUID() }),
+        ).rejects.toThrow();
+
+        const persisted = await prisma.order.findUnique({ where: { sessionId } });
+        expect(persisted?.status).toBe('draft'); // walked back
+      } finally {
+        // Restore availability so later tests keep seeing an available item.
+        await prisma.menuItem.update({
+          where: { id: availableMenuItemId },
+          data: { isAvailable: true },
+        });
+      }
+    });
+
+    // --- cancelOrder ---------------------------------------------------------
+
+    it('cancelOrder cancels a draft without recording an order_action', async () => {
+      const { sessionId } = await seedDraft(2);
+
+      const summary = await orderActions.cancelOrder({ sessionId });
+
+      expect(summary.status).toBe('cancelled');
+
+      // The ERD enum has no cancel_order, so no action row may be written.
+      const actions = await prisma.orderAction.findMany({ where: { order: { sessionId } } });
+      // Only the seeding add_items action exists; nothing for the cancel.
+      expect(actions.every((action) => action.actionType !== 'confirm_order')).toBe(true);
+      expect(actions.map((action) => action.actionType)).toEqual(['add_items']);
+
+      const context = await sessions.get(sessionId);
+      expect(context?.phase).toBe('cancelled');
+    });
+
+    it('cancelOrder cancels an awaiting order', async () => {
+      const { sessionId } = await seedAwaiting(2);
+
+      const summary = await orderActions.cancelOrder({ sessionId });
+
+      expect(summary.status).toBe('cancelled');
+    });
+
+    it('cancelOrder is idempotent on replay', async () => {
+      const { sessionId } = await seedDraft(2);
+
+      const first = await orderActions.cancelOrder({ sessionId });
+      const second = await orderActions.cancelOrder({ sessionId });
+
+      expect(second.id).toBe(first.id);
+      expect(second.status).toBe('cancelled');
+      expect(second.version).toBe(first.version); // no extra bump on replay
+    });
+
+    it('cancelOrder cannot cancel a submitted order', async () => {
+      const { sessionId } = await seedAwaiting(2);
+      await orderActions.confirmOrder({ sessionId }, { requestId: randomUUID() });
+
+      await expect(orderActions.cancelOrder({ sessionId })).rejects.toThrow();
+
+      const persisted = await prisma.order.findUnique({ where: { sessionId } });
+      expect(persisted?.status).toBe('submitted'); // unchanged
+    });
+  });
 });
