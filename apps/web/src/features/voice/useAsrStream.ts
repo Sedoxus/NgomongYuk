@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 const WS_URL = import.meta.env.VITE_ASR_WS_URL ?? 'ws://localhost:8001/ws/transcribe';
 const TARGET_SAMPLE_RATE = 16_000;
@@ -27,13 +27,24 @@ export function appendFinalTranscript(
   return [...current, normalized].slice(-maxItems);
 }
 
-export function useAsrStream() {
+type UseAsrStreamOptions = {
+  /** Dipanggil sekali per ucapan selesai — tempat menyambungkan NLU. */
+  onFinal?: (text: string) => void;
+};
+
+export function useAsrStream({ onFinal }: UseAsrStreamOptions = {}) {
   const [state, setState] = useState<StreamState>('idle');
   const [partial, setPartial] = useState('');
   const [finals, setFinals] = useState<string[]>([]);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Callback disimpan di ref supaya koneksi tidak dibuat ulang tiap render.
+  const onFinalRef = useRef(onFinal);
+  useEffect(() => {
+    onFinalRef.current = onFinal;
+  }, [onFinal]);
 
   const wsRef = useRef<WebSocket | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -112,6 +123,9 @@ export function useAsrStream() {
 
         setFinals((current) => appendFinalTranscript(current, data.text));
         setPartial('');
+        // Hanya hasil final yang diparsing: teks yang masih berubah cuma
+        // membuang komputasi dan membuat pesanan berkedip.
+        if (data.text.trim()) onFinalRef.current?.(data.text);
       };
 
       const source = ctx.createMediaStreamSource(stream);
