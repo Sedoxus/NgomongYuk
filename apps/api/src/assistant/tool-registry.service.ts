@@ -5,6 +5,11 @@ import { OrderActionService } from '../order/order-action.service';
 import { OrderQueryService } from '../order/order-query.service';
 import type { ToolDefinition } from './tool.types';
 
+/**
+ * Daftar allowlist 8 tool yang boleh dijalankan. Hanya tool yang terdaftar di
+ * sini yang bisa dipanggil; tiap tool menyatakan mode (read/mutate), schema
+ * input, dan fungsi execute yang menyambung ke service domain yang tepat.
+ */
 @Injectable()
 export class ToolRegistryService {
   private readonly definitions: { [Name in ToolName]: ToolDefinition<Name> };
@@ -14,6 +19,7 @@ export class ToolRegistryService {
     private readonly orders: OrderQueryService,
     private readonly actions: OrderActionService,
   ) {
+    // --- READ tools: hanya membaca, tidak pernah menulis order_actions ---
     this.definitions = {
       search_menu: {
         name: 'search_menu',
@@ -45,6 +51,7 @@ export class ToolRegistryService {
         inputSchema: ToolInputSchemas.get_order_summary,
         execute: (context) => this.orders.findBySessionId(context.sessionId),
       },
+      // --- MUTATE tools: mengubah order via OrderActionService (idempotent per requestId) ---
       add_items: {
         name: 'add_items',
         mode: 'mutate',
@@ -94,6 +101,9 @@ export class ToolRegistryService {
     return this.definitions[parsed.data];
   }
 
+  // Helper bersama untuk read tools: ambil menu lalu saring hanya item yang
+  // tersedia DAN kategorinya aktif, sehingga tool tidak pernah menyarankan
+  // menu yang sudah dinonaktifkan.
   private async availableMenu() {
     const menu = await this.menus.getMenu();
     const activeCategoryIds = new Set(

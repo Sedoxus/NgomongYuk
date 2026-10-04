@@ -80,7 +80,7 @@ Aktifkan venv service yang bersangkutan lalu jalankan (dari dalam folder service
 uvicorn app.main:app --reload --port 8001
 
 # NLU (services/nlu)
-uvicorn app.main:app --reload --port 8002
+uvicorn nlu.app:app --reload --port 8002
 ```
 
 Cek service hidup lewat endpoint health: `http://localhost:8001/health` dan
