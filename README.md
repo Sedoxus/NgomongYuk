@@ -86,6 +86,21 @@ uvicorn app.main:app --reload --port 8002
 Cek service hidup lewat endpoint health: `http://localhost:8001/health` dan
 `http://localhost:8002/health`.
 
+### Smoke test pemesanan teks
+
+Dengan API, NLU, Redis, dan database development yang sudah berjalan serta menu
+seed tersedia, jalankan dari root repo:
+
+```bash
+node scripts/smoke-text-order.mjs
+```
+
+Script membuat sesi baru, menambahkan dua Ayam Crispy, meminta ringkasan, lalu
+mengonfirmasi pesanan. Ini membuat order berstatus submitted dan tidak
+menghapusnya, jadi arahkan hanya ke database development/test. Default API URL
+adalah `http://localhost:3001/api`; untuk server remote, atur `API_BASE_URL` dan
+secara eksplisit izinkan mutasi dengan `ALLOW_REMOTE_SMOKE=1`.
+
 ## Script yang tersedia (root)
 
 | Perintah               | Fungsi                                                             |
