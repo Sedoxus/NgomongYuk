@@ -6,6 +6,9 @@ import { ENV_FILE_PATH, envSchema } from './config/env.schema';
 import { RedisModule } from './redis/redis.module';
 import { SessionModule } from './session/session.module';
 import { OrderModule } from './order/order.module';
+import { AssistantModule } from './assistant/assistant.module';
+import { APP_PIPE } from '@nestjs/core';
+import { ZodValidationPipe } from 'nestjs-zod';
 
 @Module({
   imports: [
@@ -19,8 +22,9 @@ import { OrderModule } from './order/order.module';
     RedisModule,
     SessionModule,
     OrderModule,
+    AssistantModule,
   ],
   controllers: [],
-  providers: [],
+  providers: [{ provide: APP_PIPE, useClass: ZodValidationPipe }],
 })
 export class AppModule {}
