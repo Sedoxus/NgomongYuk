@@ -172,6 +172,7 @@ async def transcription_worker(
                 "committed": committed,
                 "pending": pending,
                 "latency_ms": latency_ms,
+                "turn_id": str(job.utterance_id),
             }
         )
 

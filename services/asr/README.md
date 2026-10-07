@@ -17,12 +17,12 @@ python -m uvicorn app.main:app --port 8001
 
 | Arah           | Isi                                                                          |
 | -------------- | ---------------------------------------------------------------------------- |
-| klien → server | frame biner **PCM16 little-endian, mono, 16 kHz**                            |
+| klien → server | frame biner **Float32 little-endian, mono, 16 kHz**                          |
 | server → klien | `{"type":"status","status":"processing"\|"idle"}`                            |
-| server → klien | `{"type":"partial","text":"…","committed":"…","pending":"…","latency_ms":…}` |
-| server → klien | `{"type":"final","text":"…","committed":"…","pending":"","latency_ms":…}`    |
+| server → klien | `{"type":"partial","text":"…","committed":"…","pending":"…","latency_ms":…,"turn_id":"0"}` |
+| server → klien | `{"type":"final","text":"…","committed":"…","pending":"","latency_ms":…,"turn_id":"0"}`    |
 
-`committed` adalah teks yang **tidak akan berubah lagi**; `pending` masih bisa
+`turn_id` adalah nomor utterance dalam satu koneksi WebSocket. `committed` adalah teks yang **tidak akan berubah lagi**; `pending` masih bisa
 berubah. OCB sebaiknya menampilkan `committed` dengan warna normal dan
 `pending` lebih redup, supaya layar tidak berkedip saat pelanggan bicara.
 

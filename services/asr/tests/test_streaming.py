@@ -153,6 +153,37 @@ class TranscriptionWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(websocket.messages[1]["text"], "dua ayam goreng")
         self.assertIn("latency_ms", websocket.messages[1])
 
+    async def test_final_events_carry_distinct_utterance_turn_ids(self) -> None:
+        finals_sent = asyncio.Event()
+
+        class FakeWebSocket:
+            def __init__(self) -> None:
+                self.messages: list[dict[str, object]] = []
+
+            async def send_json(self, message: dict[str, object]) -> None:
+                self.messages.append(message)
+                if len([item for item in self.messages if item.get("type") == "final"]) == 2:
+                    finals_sent.set()
+
+        websocket = FakeWebSocket()
+        queue = main.LatestTranscriptionQueue()
+        await queue.submit(main.TranscriptionJob("final", np.array([0.1], dtype=np.float32), 4))
+        await queue.submit(main.TranscriptionJob("final", np.array([0.2], dtype=np.float32), 5))
+        worker = asyncio.create_task(
+            main.transcription_worker(websocket, queue, lambda _audio, _beam: "dua ayam crispy")
+        )
+        try:
+            await asyncio.wait_for(finals_sent.wait(), timeout=1)
+        finally:
+            worker.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await worker
+
+        finals = [item for item in websocket.messages if item.get("type") == "final"]
+        self.assertEqual([item["turn_id"] for item in finals], ["4", "5"])
+        self.assertEqual(finals[0]["committed"], "dua ayam crispy")
+        self.assertEqual(finals[0]["pending"], "")
+
 
 if __name__ == "__main__":
     unittest.main()

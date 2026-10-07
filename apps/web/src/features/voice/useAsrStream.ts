@@ -5,11 +5,34 @@ const TARGET_SAMPLE_RATE = 16_000;
 const SPEECH_THRESHOLD = 0.012;
 const MAX_SOCKET_BUFFER_BYTES = TARGET_SAMPLE_RATE * Float32Array.BYTES_PER_ELEMENT * 2;
 
-type StreamState = 'idle' | 'connecting' | 'listening' | 'error';
+export type StreamState = 'idle' | 'connecting' | 'listening' | 'error';
+
+export type AsrFinalEvent = {
+  type: 'final';
+  text: string;
+  committed: string;
+  pending: string;
+  latency_ms: number;
+  turn_id: string;
+};
 
 type AsrMessage =
   | { type: 'status'; status: 'processing' | 'idle' }
-  | { type: 'partial' | 'final'; text: string; latency_ms?: number };
+  | { type: 'partial'; text: string; committed: string; pending: string; latency_ms: number; turn_id: string }
+  | AsrFinalEvent
+  | { type: 'error'; message: string };
+
+export function createFinalDelivery(onFinal?: (event: AsrFinalEvent) => void) {
+  const delivered = new Set<string>();
+  return (message: AsrMessage): boolean => {
+    if (message.type !== 'final' || !message.text.trim() || !message.turn_id || delivered.has(message.turn_id)) {
+      return false;
+    }
+    delivered.add(message.turn_id);
+    onFinal?.(message);
+    return true;
+  };
+}
 
 type WorkletPacket = {
   pcm: Float32Array;
@@ -29,7 +52,7 @@ export function appendFinalTranscript(
 
 type UseAsrStreamOptions = {
   /** Dipanggil sekali per ucapan selesai — tempat menyambungkan NLU. */
-  onFinal?: (text: string) => void;
+  onFinal?: (event: AsrFinalEvent) => void;
 };
 
 export function useAsrStream({ onFinal }: UseAsrStreamOptions = {}) {
@@ -99,19 +122,35 @@ export function useAsrStream({ onFinal }: UseAsrStreamOptions = {}) {
       await ctx.audioWorklet.addModule('/pcm-worklet.js');
 
       const ws = new WebSocket(WS_URL);
+      const deliverFinal = createFinalDelivery((event) => onFinalRef.current?.(event));
       ws.binaryType = 'arraybuffer';
       wsRef.current = ws;
 
-      ws.onopen = () => setState('listening');
+      ws.onopen = () => {
+        if (wsRef.current === ws) setState('listening');
+      };
       ws.onerror = () => {
+        if (wsRef.current !== ws) return;
         setError('Koneksi ke server suara gagal. Coba mulai lagi.');
         setState('error');
       };
+      ws.onclose = () => {
+        if (wsRef.current !== ws) return;
+        wsRef.current = null;
+        setError('Koneksi suara terputus. Mulai lagi untuk menyambung.');
+        setState('error');
+      };
       ws.onmessage = (message) => {
+        if (wsRef.current !== ws) return;
         const data = JSON.parse(String(message.data)) as AsrMessage;
 
         if (data.type === 'status') {
           setIsProcessing(data.status === 'processing');
+          return;
+        }
+        if (data.type === 'error') {
+          setError(data.message);
+          setIsProcessing(false);
           return;
         }
 
@@ -121,11 +160,10 @@ export function useAsrStream({ onFinal }: UseAsrStreamOptions = {}) {
           return;
         }
 
-        setFinals((current) => appendFinalTranscript(current, data.text));
-        setPartial('');
-        // Hanya hasil final yang diparsing: teks yang masih berubah cuma
-        // membuang komputasi dan membuat pesanan berkedip.
-        if (data.text.trim()) onFinalRef.current?.(data.text);
+        if (deliverFinal(data)) {
+          setFinals((current) => appendFinalTranscript(current, data.text));
+          setPartial('');
+        }
       };
 
       const source = ctx.createMediaStreamSource(stream);

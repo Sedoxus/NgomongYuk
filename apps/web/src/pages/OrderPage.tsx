@@ -45,7 +45,7 @@ export function OrderPage() {
   }, []);
 
   const { state, partial, finals, isSpeaking, isProcessing, error, start, stop } = useAsrStream({
-    onFinal: handleFinal,
+    onFinal: (event) => void handleFinal(event.text),
   });
   const isActive = state === 'listening' || state === 'connecting';
 
