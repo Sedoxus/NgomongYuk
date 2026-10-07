@@ -7,7 +7,7 @@ const MAX_SOCKET_BUFFER_BYTES = TARGET_SAMPLE_RATE * Float32Array.BYTES_PER_ELEM
 
 export type StreamState = 'idle' | 'connecting' | 'listening' | 'error';
 
-export type AsrFinalEvent = {
+type AsrFinalMessage = {
   type: 'final';
   text: string;
   committed: string;
@@ -16,20 +16,37 @@ export type AsrFinalEvent = {
   turn_id: string;
 };
 
+export type AsrFinalEvent = AsrFinalMessage & { connectionId: string };
+
 type AsrMessage =
   | { type: 'status'; status: 'processing' | 'idle' }
-  | { type: 'partial'; text: string; committed: string; pending: string; latency_ms: number; turn_id: string }
-  | AsrFinalEvent
+  | {
+      type: 'partial';
+      text: string;
+      committed: string;
+      pending: string;
+      latency_ms: number;
+      turn_id: string;
+    }
+  | AsrFinalMessage
   | { type: 'error'; message: string };
 
-export function createFinalDelivery(onFinal?: (event: AsrFinalEvent) => void) {
+export function createFinalDelivery(
+  onFinal?: (event: AsrFinalEvent) => void,
+  connectionId = crypto.randomUUID(),
+) {
   const delivered = new Set<string>();
   return (message: AsrMessage): boolean => {
-    if (message.type !== 'final' || !message.text.trim() || !message.turn_id || delivered.has(message.turn_id)) {
+    if (
+      message.type !== 'final' ||
+      !message.text.trim() ||
+      !message.turn_id ||
+      delivered.has(message.turn_id)
+    ) {
       return false;
     }
     delivered.add(message.turn_id);
-    onFinal?.(message);
+    onFinal?.({ ...message, connectionId });
     return true;
   };
 }
