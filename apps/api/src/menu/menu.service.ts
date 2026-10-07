@@ -2,6 +2,13 @@ import { Injectable } from '@nestjs/common';
 import type { MenuListResponse, MenuCategory, MenuItem } from '@ngomongyuk/contracts';
 import { PrismaService } from '../prisma/prisma.service';
 
+export type MenuFilters = {
+  category?: string;
+  tag?: string;
+  special?: boolean;
+  available?: boolean;
+};
+
 /**
  * Membaca katalog menu dari Postgres dan mengubahnya menjadi bentuk kontrak
  * publik. Di sinilah "penerjemahan" lapisan terjadi:
@@ -12,8 +19,8 @@ import { PrismaService } from '../prisma/prisma.service';
 export class MenuService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getMenu(): Promise<MenuListResponse> {
-    const [categories, items] = await Promise.all([
+  async getMenu(filters: MenuFilters = {}): Promise<MenuListResponse> {
+    const [categoryRows, itemRows] = await Promise.all([
       this.prisma.menuCategory.findMany({
         where: { isActive: true },
         orderBy: { sortOrder: 'asc' },
@@ -23,10 +30,34 @@ export class MenuService {
       }),
     ]);
 
-    return {
-      categories: categories.map(toMenuCategory),
-      items: items.map(toMenuItem),
-    };
+    const categoryFilter = filters.category?.trim().toLowerCase();
+    const tagFilter = filters.tag?.trim().toLowerCase();
+    const categories = categoryRows
+      .filter((category) => category.isActive)
+      .filter(
+        (category) =>
+          !categoryFilter ||
+          category.id === categoryFilter ||
+          category.name.toLowerCase() === categoryFilter,
+      )
+      .sort(
+        (first, second) =>
+          first.sortOrder - second.sortOrder || first.name.localeCompare(second.name),
+      )
+      .map(toMenuCategory);
+    const categoryIds = new Set(categories.map(({ id }) => id));
+    const items = itemRows
+      .map(toMenuItem)
+      .filter(
+        (item) =>
+          categoryIds.has(item.categoryId) &&
+          (!tagFilter || item.tags.some((tag) => tag.toLowerCase() === tagFilter)) &&
+          (filters.special === undefined || item.isSpecial === filters.special) &&
+          (filters.available === undefined || item.isAvailable === filters.available),
+      )
+      .sort((first, second) => first.displayNumber - second.displayNumber);
+
+    return { categories, items };
   }
 }
 
