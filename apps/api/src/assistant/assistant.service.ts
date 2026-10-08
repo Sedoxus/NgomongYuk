@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { KitchenEventsService } from '../kitchen/kitchen-events.service';
 import {
   type AssistantPhase,
   type AssistantTurnRequest,
@@ -35,6 +36,18 @@ import {
 // ia minta klarifikasi daripada menebak maksud customer.
 const MIN_CONFIDENCE = 0.7;
 
+function isDoneAddingUtterance(text: string): boolean {
+  const normalized = text
+    .toLocaleLowerCase('id-ID')
+    .replace(/[.,!?;:]/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+  return (
+    normalized === 'cukup' ||
+    /^(?:(?:udah|sudah)\s+)?(?:itu|segitu)(?:\s+(?:aja|saja))?$/.test(normalized)
+  );
+}
+
 // Kamus penerjemah: status order di DB -> phase yang ditampilkan ke customer.
 // (3 status dapur submitted/preparing/ready semuanya tampil sebagai 'submitted'
 // karena dari sisi customer order sudah "dikirim ke dapur".)
@@ -57,6 +70,7 @@ export class AssistantService {
     private readonly tools: ToolExecutorService,
     private readonly orders: OrderQueryService,
     private readonly orderActions: OrderActionService,
+    @Optional() private readonly kitchenEvents?: KitchenEventsService,
   ) {}
 
   /**
@@ -109,7 +123,14 @@ export class AssistantService {
       needsClarification = true;
     } else {
       // 7) Terjemahkan intent NLU jadi route (mis. add_order -> add_items).
-      const route = routeIntent(prediction.intent);
+      let route = routeIntent(prediction.intent);
+      if (
+        route === 'confirm_order' &&
+        savedContext.phase === 'collecting' &&
+        isDoneAddingUtterance(input.text)
+      ) {
+        route = 'prepare_summary';
+      }
 
       // 7a) Kasus khusus "yang pertama/yang tadi" (slot menu_ref) saat menambah:
       //     item dirujuk dari rekomendasi terakhir di memori, bukan disebut namanya.
@@ -375,6 +396,9 @@ export class AssistantService {
           { requestId: input.requestId },
           toolContext,
         );
+        if (order) {
+          this.kitchenEvents?.emitOrderCreated(order);
+        }
         return this.result(confirmationResponse(order), 'confirm_order', false, order);
       }
       // "Batal": batalkan order kalau ada. cancelOrder TIDAK menulis order_action

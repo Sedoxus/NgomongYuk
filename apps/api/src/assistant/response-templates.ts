@@ -37,7 +37,9 @@ export function orderResponse(order: OrderSummary): string {
 }
 
 export function addedResponse(order: OrderSummary | null): string {
-  return order ? `Oke, sudah ditambahkan. ${orderResponse(order)}` : 'Oke, sudah ditambahkan.';
+  const confirmation = order ? orderResponse(order) : '';
+  const summary = confirmation ? ` ${confirmation}` : '';
+  return `Oke, sudah ditambahkan.${summary}\nMau tambah pesanan lagi?`;
 }
 
 export function confirmationResponse(order: OrderSummary | null): string {

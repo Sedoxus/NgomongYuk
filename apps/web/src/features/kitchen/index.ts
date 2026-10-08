@@ -3,15 +3,16 @@ import { MockKitchenRepository } from './mockRepository';
 import type { KitchenRepository } from './repository';
 
 /**
- * Pilih sumber data lewat env: VITE_DATA_SOURCE=mock | http
- * (default: mock sampai endpoint dapur tersedia di API).
+ * Default ke 'http' untuk integrasi live MVP (Task 17).
+ * 'mock' dapat dipilih melalui VITE_DATA_SOURCE=mock jika diperlukan.
  */
-const source = import.meta.env.VITE_DATA_SOURCE ?? 'mock';
+const source = import.meta.env.VITE_DATA_SOURCE ?? 'http';
 
 export const kitchenRepository: KitchenRepository =
-  source === 'http' ? new HttpKitchenRepository() : new MockKitchenRepository();
+  source === 'mock' ? new MockKitchenRepository() : new HttpKitchenRepository();
 
-export const isMockDataSource = source !== 'http';
+export const isMockDataSource = source === 'mock';
 
 export type { KitchenRepository } from './repository';
 export { MockKitchenRepository } from './mockRepository';
+export { HttpKitchenRepository } from './httpRepository';

@@ -10,5 +10,5 @@ export interface KitchenRepository {
   /** Ubah status; `version` dipakai server untuk optimistic locking. */
   updateStatus(orderId: string, status: OrderStatus, version: number): Promise<KitchenOrder>;
   /** Realtime: dipanggil setiap ada order baru/berubah. Mengembalikan fungsi unsubscribe. */
-  subscribe(onEvent: (event: KitchenEvent) => void): () => void;
+  subscribe(onEvent: (event: KitchenEvent) => void, onReconnect?: () => void): () => void;
 }

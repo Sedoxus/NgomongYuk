@@ -28,7 +28,7 @@ export type HandledBy = z.infer<typeof HandledBySchema>;
 
 export const KitchenOrderItemSchema = OrderItemSchema.extend({
   /** Nomor merah di menu board; null kalau item sudah dihapus dari katalog. */
-  displayNumber: z.number().int().nullable(),
+  displayNumber: z.number().int().nullable().optional().default(null),
 });
 export type KitchenOrderItem = z.infer<typeof KitchenOrderItemSchema>;
 
@@ -36,8 +36,8 @@ export const KitchenOrderSchema = OrderSummarySchema.extend({
   status: OrderStatusSchema,
   items: z.array(KitchenOrderItemSchema),
   /** ISO 8601. Dipakai untuk timer "sudah berapa lama" di kartu. */
-  createdAt: z.string().datetime({ offset: true }),
-  confirmedAt: z.string().datetime({ offset: true }).nullable(),
+  createdAt: z.string().optional().default(() => new Date().toISOString()),
+  confirmedAt: z.string().nullable().optional().default(null),
   /** Opsional sampai kolom `handled_by` ada di tabel orders. */
   handledBy: HandledBySchema.optional(),
   /** Ada item dengan confidence NLU rendah → tampil badge "Perlu dicek". */
@@ -46,9 +46,10 @@ export const KitchenOrderSchema = OrderSummarySchema.extend({
 export type KitchenOrder = z.infer<typeof KitchenOrderSchema>;
 
 /** GET /orders/kitchen */
-export const KitchenBoardResponseSchema = z.object({
-  orders: z.array(KitchenOrderSchema),
-});
+export const KitchenBoardResponseSchema = z.union([
+  z.object({ orders: z.array(KitchenOrderSchema) }),
+  z.array(KitchenOrderSchema).transform((orders) => ({ orders })),
+]);
 export type KitchenBoardResponse = z.infer<typeof KitchenBoardResponseSchema>;
 
 /** PATCH /orders/:id/status — body. `version` untuk optimistic locking. */

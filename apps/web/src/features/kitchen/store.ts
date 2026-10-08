@@ -1,5 +1,10 @@
 import { create } from 'zustand';
-import type { KitchenEvent, KitchenOrder } from '@ngomongyuk/contracts';
+import {
+  KITCHEN_NEXT_STATUS,
+  type KitchenEvent,
+  type KitchenOrder,
+  type KitchenStatus,
+} from '@ngomongyuk/contracts';
 import { kitchenRepository } from './index';
 
 /** Berapa tile yang muat di layar; sisanya menunggu di antrean. */
@@ -10,18 +15,14 @@ type KitchenState = {
   orders: KitchenOrder[];
   loading: boolean;
   error: string | null;
-  /** Order yang barusan di-bump — bisa di-undo. */
-  lastBumped: KitchenOrder | null;
   /** Timestamp order terakhir masuk — dipakai untuk bunyi. */
   lastArrivalAt: number | null;
 
   load: () => Promise<void>;
-  /** Hilangkan tile: order selesai. */
+  /** Bump order ke status legal berikutnya (submitted -> preparing -> ready -> completed). */
   bump: (orderId: string) => Promise<void>;
-  /** Kembalikan order yang barusan di-bump. */
-  undo: () => Promise<void>;
   applyEvent: (event: KitchenEvent) => void;
-  /** Muat data + subscribe realtime. Mengembalikan fungsi cleanup. */
+  /** Muat data + subscribe realtime via SSE. Mengembalikan fungsi cleanup. */
   connect: () => () => void;
 };
 
@@ -39,7 +40,6 @@ export const useKitchenStore = create<KitchenState>((set, get) => ({
   orders: [],
   loading: false,
   error: null,
-  lastBumped: null,
   lastArrivalAt: null,
 
   async load() {
@@ -55,30 +55,33 @@ export const useKitchenStore = create<KitchenState>((set, get) => ({
   async bump(orderId) {
     const order = get().orders.find((o) => o.id === orderId);
     if (!order) return;
-    // Optimistis: tile langsung hilang, server menyusul.
-    set((s) => ({ orders: s.orders.filter((o) => o.id !== orderId), lastBumped: order }));
-    try {
-      const updated = await kitchenRepository.updateStatus(orderId, 'completed', order.version);
-      set({ lastBumped: updated });
-    } catch (err) {
-      set({
-        error: err instanceof Error ? err.message : 'Gagal menyelesaikan order',
-        lastBumped: null,
-      });
-      void get().load();
-    }
-  },
 
-  async undo() {
-    const order = get().lastBumped;
-    if (!order) return;
-    set({ lastBumped: null });
+    const nextStatus = KITCHEN_NEXT_STATUS[order.status as KitchenStatus];
+    if (!nextStatus) return;
+
+    if (nextStatus === 'completed') {
+      // Optimistis: tile langsung hilang dari papan
+      set((s) => ({ orders: s.orders.filter((o) => o.id !== orderId) }));
+    } else {
+      // Optimistis: naikkan status dan versi
+      set((s) => ({
+        orders: s.orders.map((o) =>
+          o.id === orderId ? { ...o, status: nextStatus, version: o.version + 1 } : o,
+        ),
+      }));
+    }
+
     try {
-      const restored = await kitchenRepository.updateStatus(order.id, 'submitted', order.version);
-      get().applyEvent({ type: 'order.updated', order: restored });
+      const updated = await kitchenRepository.updateStatus(orderId, nextStatus, order.version);
+      if (nextStatus !== 'completed') {
+        set((s) => ({
+          orders: s.orders.map((o) => (o.id === orderId ? updated : o)),
+        }));
+      }
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Gagal membatalkan' });
-      void get().load();
+      const errorMsg = err instanceof Error ? err.message : 'Gagal memperbarui status order';
+      await get().load();
+      set({ error: errorMsg });
     }
   },
 
@@ -102,6 +105,9 @@ export const useKitchenStore = create<KitchenState>((set, get) => ({
 
   connect() {
     void get().load();
-    return kitchenRepository.subscribe((event) => get().applyEvent(event));
+    return kitchenRepository.subscribe(
+      (event) => get().applyEvent(event),
+      () => void get().load(),
+    );
   },
 }));
