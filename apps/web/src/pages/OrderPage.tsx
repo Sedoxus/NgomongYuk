@@ -10,6 +10,7 @@ import { OrderPhaseBanner } from '../features/order/OrderPhaseBanner';
 import { OrderSummaryCard } from '../features/order/OrderSummaryCard';
 import { TranscriptPanel } from '../features/voice/TranscriptPanel';
 import { useAsrStream, type AsrFinalEvent } from '../features/voice/useAsrStream';
+import { useSpeechSynthesis } from '../features/voice/useSpeechSynthesis';
 
 type TurnViewState = {
   responseText: string | null;
@@ -74,6 +75,14 @@ function OrderSessionView({
     order: null,
   });
 
+  const {
+    speak: speakTts,
+    cancel: cancelTts,
+    isMuted,
+    toggleMute,
+    isSupported: isTtsSupported,
+  } = useSpeechSynthesis();
+
   const handleTurnSuccess = useCallback(
     (response: AssistantTurnResponse) => {
       if (!sessionId) return;
@@ -83,8 +92,11 @@ function OrderSessionView({
         needsClarification: response.needsClarification,
         order: response.order,
       });
+      if (response.responseText) {
+        speakTts(response.responseText);
+      }
     },
-    [onTurnSuccess, sessionId],
+    [onTurnSuccess, sessionId, speakTts],
   );
 
   const assistantTurn = useAssistantTurn({
@@ -104,7 +116,10 @@ function OrderSessionView({
     [isSessionLoading, isTerminal, sessionId, submitTurn],
   );
 
-  const asr = useAsrStream({ onFinal: handleFinal });
+  const asr = useAsrStream({
+    onFinal: handleFinal,
+    onBargeIn: cancelTts,
+  });
   const {
     state: asrState,
     partial,
@@ -119,35 +134,52 @@ function OrderSessionView({
 
   const toggleMic = useCallback(() => {
     if (micDisabled) return;
+    cancelTts();
     if (isMicActive) {
       void stopAsr();
     } else {
       void startAsr();
     }
-  }, [isMicActive, micDisabled, startAsr, stopAsr]);
+  }, [cancelTts, isMicActive, micDisabled, startAsr, stopAsr]);
 
   const handleDebugSubmit = useCallback(
     async (text: string) => {
       if (!sessionId || isSessionLoading || isTerminal) return;
+      cancelTts();
       await submitTurn(text, `debug-${crypto.randomUUID()}`, 'debug-input');
     },
-    [isSessionLoading, isTerminal, sessionId, submitTurn],
+    [cancelTts, isSessionLoading, isTerminal, sessionId, submitTurn],
   );
 
   useEffect(() => {
-    if (isTerminal) void stopAsr();
-  }, [isTerminal, stopAsr]);
+    if (isTerminal) {
+      void stopAsr();
+      cancelTts();
+    }
+  }, [cancelTts, isTerminal, stopAsr]);
 
   return (
     <main className="mx-auto grid h-full w-full max-w-7xl grid-cols-1 content-start gap-5 overflow-y-auto p-4 sm:p-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(19rem,0.9fr)]">
       <section className="min-w-0 space-y-5">
-        <header>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-dark">
-            NgomongYuk
-          </p>
-          <h1 className="mt-1 font-display text-2xl font-medium tracking-wide text-ink sm:text-3xl">
-            Pesan sekarang
-          </h1>
+        <header className="flex items-start justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-dark">
+              NgomongYuk
+            </p>
+            <h1 className="mt-1 font-display text-2xl font-medium tracking-wide text-ink sm:text-3xl">
+              Pesan sekarang
+            </h1>
+          </div>
+          {isTtsSupported && (
+            <button
+              type="button"
+              onClick={toggleMute}
+              className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-ink transition hover:border-ink focus-visible:outline-2 focus-visible:outline-ink"
+              aria-label={isMuted ? 'Nyalakan suara asisten' : 'Bisukan suara asisten'}
+            >
+              <span>{isMuted ? '🔇 Bisu' : '🔊 Suara Aktif'}</span>
+            </button>
+          )}
         </header>
 
         <OrderPhaseBanner

@@ -162,6 +162,7 @@ describe('AssistantService.handleTurn', () => {
     );
     expect(result.order).toEqual(order);
     expect(result.executedTool).toBe('add_items');
+    expect(result.responseText).toContain('Mau tambah pesanan lagi?');
   });
 
   it('adds a menu reference from the previous Redis recommendations', async () => {
@@ -242,6 +243,20 @@ describe('AssistantService.handleTurn', () => {
     expect(result.needsClarification).toBe(true);
     expect(kit.execute).not.toHaveBeenCalled();
     expect(kit.prepareSummary).not.toHaveBeenCalled();
+  });
+
+  it('reads the order back when the customer is done adding items', async () => {
+    const kit = createService();
+    kit.predict.mockResolvedValue(makePrediction('confirm_order', []));
+    kit.prepareSummary.mockResolvedValue({ ...order, status: 'awaiting_confirmation' });
+
+    const result = await kit.service.handleTurn(makeRequest({ text: 'udah itu aja' }));
+
+    expect(kit.execute).toHaveBeenCalledWith('get_order_summary', {}, context);
+    expect(kit.prepareSummary).toHaveBeenCalledWith({ sessionId });
+    expect(result.phase).toBe('awaiting_confirmation');
+    expect(result.responseText).toContain('bilang “iya, kirim”');
+    expect(kit.execute).not.toHaveBeenCalledWith('confirm_order', expect.anything(), context);
   });
 
   it('only confirms when the Redis phase is awaiting confirmation', async () => {

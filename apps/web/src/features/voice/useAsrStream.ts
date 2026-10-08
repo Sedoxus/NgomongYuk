@@ -70,9 +70,11 @@ export function appendFinalTranscript(
 type UseAsrStreamOptions = {
   /** Dipanggil sekali per ucapan selesai — tempat menyambungkan NLU. */
   onFinal?: (event: AsrFinalEvent) => void;
+  /** Dipanggil saat mikrofon mulai merekam atau user mulai bersuara (barge-in). */
+  onBargeIn?: () => void;
 };
 
-export function useAsrStream({ onFinal }: UseAsrStreamOptions = {}) {
+export function useAsrStream({ onFinal, onBargeIn }: UseAsrStreamOptions = {}) {
   const [state, setState] = useState<StreamState>('idle');
   const [partial, setPartial] = useState('');
   const [finals, setFinals] = useState<string[]>([]);
@@ -85,6 +87,11 @@ export function useAsrStream({ onFinal }: UseAsrStreamOptions = {}) {
   useEffect(() => {
     onFinalRef.current = onFinal;
   }, [onFinal]);
+
+  const onBargeInRef = useRef(onBargeIn);
+  useEffect(() => {
+    onBargeInRef.current = onBargeIn;
+  }, [onBargeIn]);
 
   const wsRef = useRef<WebSocket | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -118,6 +125,7 @@ export function useAsrStream({ onFinal }: UseAsrStreamOptions = {}) {
   }, []);
 
   const start = useCallback(async () => {
+    onBargeInRef.current?.();
     setError(null);
     setPartial('');
     setIsSpeaking(false);
@@ -190,7 +198,11 @@ export function useAsrStream({ onFinal }: UseAsrStreamOptions = {}) {
 
       worklet.port.onmessage = (event: MessageEvent<WorkletPacket>) => {
         const { pcm, rms } = event.data;
-        setIsSpeaking(rms >= SPEECH_THRESHOLD);
+        const speaking = rms >= SPEECH_THRESHOLD;
+        setIsSpeaking(speaking);
+        if (speaking) {
+          onBargeInRef.current?.();
+        }
 
         if (ws.readyState === WebSocket.OPEN && ws.bufferedAmount < MAX_SOCKET_BUFFER_BYTES) {
           ws.send(pcm.buffer);
