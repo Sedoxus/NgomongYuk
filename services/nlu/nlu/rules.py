@@ -70,7 +70,7 @@ VARIANT_KEYWORDS: tuple[str, ...] = (
 
 #: Kata kunci penentu intent. Urutan penting: yang lebih spesifik lebih dulu.
 INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("cancel_order", ("batalin semua", "batal semua", "hapus semua", "nggak jadi semua", "ulang dari awal", "reset")),
+    ("cancel_order", ("batalin semua", "batal semua", "batal pesanan", "batalin pesanan", "batalkan pesanan", "batalin pesanannya", "batalkan pesanannya", "hapus semua", "nggak jadi semua", "ulang dari awal", "reset")),
     ("repeat", ("bisa diulang", "tolong ulangi", "ulangi", "nggak kedengeran", "kurang jelas", "apa tadi")),
     (
         "order_summary",

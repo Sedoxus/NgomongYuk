@@ -68,9 +68,9 @@ export class HttpKitchenRepository implements KitchenRepository {
               ...rawOrder,
               createdAt: rawOrder.createdAt ?? new Date().toISOString(),
               confirmedAt: rawOrder.confirmedAt ?? null,
-              items: (rawOrder.items ?? []).map((it: any) => ({
+              items: (rawOrder.items ?? []).map((it: Record<string, unknown>) => ({
                 ...it,
-                displayNumber: it.displayNumber ?? null,
+                displayNumber: typeof it.displayNumber === 'number' ? it.displayNumber : null,
               })),
             };
             onEvent({ type: raw.type, order: fallbackOrder });
