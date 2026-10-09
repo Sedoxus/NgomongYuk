@@ -25,7 +25,9 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,mjs,cjs,json,md}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,mjs,cjs,json,md}\"",
-    "test": "npm run test --workspaces --if-present"
+    "test": "npm run test --workspaces --if-present",
+    "test:e2e:web": "npm run test:e2e:web --workspace=@ngomongyuk/web",
+    "test:e2e:api": "npm run test:e2e --workspace=@ngomongyuk/api -- --runInBand"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",

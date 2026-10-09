@@ -3,37 +3,38 @@ import { Subject } from 'rxjs';
 import type { KitchenEvent, KitchenOrder, OrderSummary } from '@ngomongyuk/contracts';
 
 function ensureKitchenOrder(order: KitchenOrder | OrderSummary): KitchenOrder {
-  const o = order as unknown as Record<string, any>;
+  const raw = order as unknown as Record<string, unknown>;
+  const rawItems = Array.isArray(raw.items) ? (raw.items as Record<string, unknown>[]) : [];
   return {
-    id: String(o.id),
-    sessionId: String(o.sessionId),
-    orderNumber: o.orderNumber ? String(o.orderNumber) : null,
-    status: o.status,
-    totalAmountRupiah: Number(o.totalAmountRupiah),
-    version: Number(o.version),
-    confirmedVia: o.confirmedVia ?? null,
+    id: String(order.id),
+    sessionId: String(order.sessionId),
+    orderNumber: order.orderNumber ? String(order.orderNumber) : null,
+    status: order.status,
+    totalAmountRupiah: Number(order.totalAmountRupiah),
+    version: Number(order.version),
+    confirmedVia: order.confirmedVia ?? null,
     createdAt:
-      typeof o.createdAt === 'string'
-        ? o.createdAt
-        : o.createdAt instanceof Date
-          ? o.createdAt.toISOString()
+      typeof raw.createdAt === 'string'
+        ? raw.createdAt
+        : raw.createdAt instanceof Date
+          ? raw.createdAt.toISOString()
           : new Date().toISOString(),
     confirmedAt:
-      typeof o.confirmedAt === 'string'
-        ? o.confirmedAt
-        : o.confirmedAt instanceof Date
-          ? o.confirmedAt.toISOString()
+      typeof raw.confirmedAt === 'string'
+        ? raw.confirmedAt
+        : raw.confirmedAt instanceof Date
+          ? raw.confirmedAt.toISOString()
           : null,
-    handledBy: o.handledBy,
-    needsReview: Boolean(o.needsReview),
-    items: (o.items ?? []).map((item: any) => ({
+    handledBy: raw.handledBy === 'staff' ? 'staff' : raw.handledBy === 'ai' ? 'ai' : undefined,
+    needsReview: Boolean(raw.needsReview),
+    items: rawItems.map((item) => ({
       id: String(item.id),
       menuItemId: String(item.menuItemId),
-      displayNumber: item.displayNumber ?? null,
+      displayNumber: typeof item.displayNumber === 'number' ? item.displayNumber : null,
       itemNameSnapshot: String(item.itemNameSnapshot),
       unitPriceRupiah: Number(item.unitPriceRupiah),
       quantity: Number(item.quantity),
-      modifierNotes: item.modifierNotes ? String(item.modifierNotes) : null,
+      modifierNotes: typeof item.modifierNotes === 'string' ? item.modifierNotes : null,
       lineTotalRupiah: Number(item.lineTotalRupiah),
     })),
   };
