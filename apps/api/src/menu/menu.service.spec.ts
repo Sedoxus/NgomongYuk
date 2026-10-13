@@ -112,4 +112,30 @@ describe('MenuService', () => {
 
     await expect(service.getMenu()).rejects.toThrow('database unavailable');
   });
+
+  it('serves repeated reads from the catalog cache until the TTL expires', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      await service.getMenu();
+      await service.getMenu({ category: 'makanan' });
+      expect(findCategories).toHaveBeenCalledTimes(1);
+      expect(findItems).toHaveBeenCalledTimes(1);
+
+      now.mockReturnValue(1_000_000 + 60_001);
+      await service.getMenu();
+      expect(findCategories).toHaveBeenCalledTimes(2);
+      expect(findItems).toHaveBeenCalledTimes(2);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('does not cache a failed read', async () => {
+    findItems.mockRejectedValueOnce(new Error('database unavailable'));
+    await expect(service.getMenu()).rejects.toThrow('database unavailable');
+
+    const menu = await service.getMenu();
+    expect(menu.items).toHaveLength(3);
+    expect(findItems).toHaveBeenCalledTimes(2);
+  });
 });
