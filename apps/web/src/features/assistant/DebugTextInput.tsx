@@ -26,11 +26,11 @@ export function DebugTextInput({ disabled, onSubmit }: DebugTextInputProps) {
   return (
     <form
       onSubmit={(event) => void handleSubmit(event)}
-      className="rounded-xl border border-dashed border-line p-4"
+      className="rounded-[18px] border border-dashed border-night-edge p-4"
     >
       <label
         htmlFor="debug-order-text"
-        className="text-xs font-semibold uppercase tracking-wide text-ink-muted"
+        className="text-xs font-semibold uppercase tracking-wide text-night-muted"
       >
         Input uji untuk development
       </label>
@@ -41,13 +41,13 @@ export function DebugTextInput({ disabled, onSubmit }: DebugTextInputProps) {
           value={text}
           onChange={(event) => setText(event.target.value)}
           placeholder="Contoh: dua ayam krispi"
-          className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-brand"
+          className="min-w-0 flex-1 rounded-lg border border-night-edge bg-night-chip px-3 py-2 text-sm text-night-ink outline-none placeholder:text-night-faint focus:border-voice"
           disabled={disabled || isSubmitting}
         />
         <button
           type="submit"
           disabled={disabled || isSubmitting || !text.trim()}
-          className="rounded-lg border border-line px-4 py-2 text-sm font-semibold text-ink transition hover:border-brand disabled:cursor-not-allowed disabled:opacity-50"
+          className="rounded-lg border border-night-edge px-4 py-2 text-sm font-semibold text-night-ink transition hover:border-voice disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isSubmitting ? 'Mengirim...' : 'Kirim teks uji'}
         </button>
