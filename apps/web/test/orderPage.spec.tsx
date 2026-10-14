@@ -221,14 +221,18 @@ describe('OrderPage', () => {
     asrMock.stop.mockReset();
   });
 
-  it('renders menu data from the menu API for voice ordering reference', async () => {
-    installApi();
+  it('greets the customer with an empty receipt and no menu catalog', async () => {
+    const fetchSpy = installApi();
 
     render(<OrderPage />);
 
-    expect(await screen.findByRole('heading', { name: 'Ayam Krispi' })).toBeInTheDocument();
-    expect(screen.getByText('No. 7')).toBeInTheDocument();
-    expect(screen.getByText('Rp19.500')).toBeInTheDocument();
+    expect(await screen.findByText('Pesanan sedang dikumpulkan')).toBeInTheDocument();
+    expect(screen.getByText('Halo! Mau pesan apa?')).toBeInTheDocument();
+    expect(
+      screen.getByText('Belum ada pesanan. Sebutkan pesanan Anda lewat suara.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Ayam Krispi' })).not.toBeInTheDocument();
+    expect(fetchSpy.mock.calls.some(([input]) => String(input) === '/api/menu')).toBe(false);
   });
 
   it.each([
@@ -293,11 +297,12 @@ describe('OrderPage', () => {
     render(<OrderPage />);
     triggerFinal();
 
-    expect(await screen.findByText(/Ayam Krispi \(harga tersimpan\)/)).toBeInTheDocument();
-    expect(screen.getByText(/2 × Ayam Krispi \(harga tersimpan\)/)).toBeInTheDocument();
+    expect(await screen.findByText('Ayam Krispi (harga tersimpan)')).toBeInTheDocument();
+    expect(screen.getByText('2×')).toBeInTheDocument();
     expect(screen.getByText('tanpa sambal')).toBeInTheDocument();
     expect(screen.getAllByText('Rp34.000')).toHaveLength(2);
     expect(screen.getByText('Total')).toBeInTheDocument();
+    expect(screen.getByText('Baru')).toBeInTheDocument();
   });
 
   it('keeps the API draft visible when a later assistant turn asks for clarification', async () => {
@@ -315,13 +320,16 @@ describe('OrderPage', () => {
     render(<OrderPage />);
     triggerFinal('dua ayam', 'add-turn');
 
-    expect(await screen.findByText(/Ayam Krispi \(harga tersimpan\)/)).toBeInTheDocument();
+    expect(await screen.findByText('Ayam Krispi (harga tersimpan)')).toBeInTheDocument();
     triggerFinal('tambah satu lagi', 'clarification-turn');
 
     expect(await screen.findByText('Tambahan pesanan yang mana?')).toBeInTheDocument();
     expect(screen.getByText('Mohon perjelas pesanan Anda.')).toBeInTheDocument();
-    expect(screen.getByText(/2 × Ayam Krispi \(harga tersimpan\)/)).toBeInTheDocument();
+    expect(screen.getByText('Ayam Krispi (harga tersimpan)')).toBeInTheDocument();
+    expect(screen.getByText('2×')).toBeInTheDocument();
     expect(screen.getAllByText('Rp34.000')).toHaveLength(2);
+    // Order tidak berubah, jadi tidak ada item yang ditandai baru.
+    expect(screen.queryByText('Baru')).not.toBeInTheDocument();
   });
 
   it('shows the spoken confirmation instruction and no confirmation button', async () => {
@@ -337,7 +345,7 @@ describe('OrderPage', () => {
     triggerFinal();
 
     expect(
-      await screen.findByText('Katakan iya, kirim untuk mengonfirmasi pesanan.'),
+      await screen.findByText('Katakan “iya, kirim” untuk mengonfirmasi pesanan.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /konfirmasi/i })).not.toBeInTheDocument();
   });
@@ -521,7 +529,7 @@ describe('OrderPage', () => {
 
     render(<OrderPage />);
 
-    expect(await screen.findByRole('heading', { name: 'Ayam Krispi' })).toBeInTheDocument();
+    expect(await screen.findByText('Pesanan sedang dikumpulkan')).toBeInTheDocument();
     expect(screen.queryByLabelText('Uji pesanan dengan teks')).not.toBeInTheDocument();
   });
 

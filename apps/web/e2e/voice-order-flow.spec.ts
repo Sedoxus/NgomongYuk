@@ -24,9 +24,13 @@ test.describe('NgomongYuk E2E Voice Ordering Workflow', () => {
     await debugInput.fill('saya mau dua ayam crispy');
     await orderPage.getByRole('button', { name: 'Kirim teks uji' }).click();
 
-    // Verifikasi item masuk ke keranjang
-    await expect(orderPage.getByText('2 × Ayam Crispy')).toBeVisible({ timeout: 15_000 });
-    await expect(orderPage.locator('aside').getByText('Rp36.000').first()).toBeVisible();
+    // Verifikasi item masuk ke struk
+    const receipt = orderPage.locator('aside');
+    await expect(receipt.getByText('Ayam Crispy', { exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(receipt.getByText('2×', { exact: true })).toBeVisible();
+    await expect(receipt.getByText('Rp36.000').first()).toBeVisible();
 
     // 4. Minta ringkasan pesanan ("itu aja")
     await debugInput.fill('itu aja');
@@ -92,8 +96,8 @@ test.describe('NgomongYuk E2E Voice Ordering Workflow', () => {
     await debugInput.fill('yang pertama satu');
     await page.getByRole('button', { name: 'Kirim teks uji' }).click();
 
-    // Verifikasi keranjang terisi 1 item dari rekomendasi
-    await expect(page.locator('ul.divide-y li')).toHaveCount(1, { timeout: 15_000 });
+    // Verifikasi struk terisi 1 item dari rekomendasi
+    await expect(page.locator('aside ul > li')).toHaveCount(1, { timeout: 15_000 });
   });
 
   test('Skenario 3: Edge Case / Kalimat Ambigu Meminta Klarifikasi', async ({ page }) => {
@@ -122,7 +126,11 @@ test.describe('NgomongYuk E2E Voice Ordering Workflow', () => {
     // Pesan 1 Air Mineral
     await debugInput.fill('saya mau satu air mineral');
     await page.getByRole('button', { name: 'Kirim teks uji' }).click();
-    await expect(page.getByText('1 × Air Mineral')).toBeVisible({ timeout: 15_000 });
+    const receipt = page.locator('aside');
+    await expect(receipt.getByText('Air Mineral', { exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(receipt.getByText('1×', { exact: true })).toBeVisible();
 
     // Batalkan pesanan
     await debugInput.fill('batalin pesanannya');
@@ -139,7 +147,9 @@ test.describe('NgomongYuk E2E Voice Ordering Workflow', () => {
     await expect(page.getByText('Belum ada pesanan')).toBeVisible();
   });
 
-  test('Skenario 5: Voice Controls & UI Preferences (Mute Toggle & Mic Ring)', async ({ page }) => {
+  test('Skenario 5: Voice Controls & UI Preferences (Mute Toggle & Mic Button)', async ({
+    page,
+  }) => {
     await page.goto('/order');
     await expect(page.getByText('Pesanan sedang dikumpulkan')).toBeVisible({ timeout: 15_000 });
 
@@ -154,7 +164,7 @@ test.describe('NgomongYuk E2E Voice Ordering Workflow', () => {
     }
 
     // Verifikasi tombol mikrofon render dengan benar
-    const micBtn = page.locator('button.voice-ring');
+    const micBtn = page.getByRole('button', { name: 'Mulai mendengarkan' });
     await expect(micBtn).toBeVisible();
     await expect(micBtn).toBeEnabled();
   });
