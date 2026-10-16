@@ -46,6 +46,15 @@
   --color-alert: #ff8a9a;
   --color-alert-deep: #2b1418;
   --color-alert-line: #6b2030;
+
+  /* Landing page: papan petunjuk drive-thru */
+  --font-signage: 'Archivo', 'Arial Narrow', system-ui, sans-serif;
+  --font-receipt: 'DM Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --color-asphalt: #1c1b1e;
+  --color-asphalt-raised: #26252a;
+  --color-asphalt-edge: #3a383f;
+  --color-lane: #f3f1ec;
+  --color-lane-muted: #bdb9c2;
 }
 
 html,

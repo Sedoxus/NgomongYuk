@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useKioskMode } from '../lib/kiosk';
 
 const links = [
@@ -14,9 +14,9 @@ export function AppShell() {
     <div className="flex h-full flex-col">
       {!kiosk && (
         <header className="flex items-center gap-4 border-b border-line bg-surface px-4 py-2 text-sm">
-          <span className="font-display text-base font-medium tracking-wide text-brand">
+          <Link to="/" className="font-display text-base font-medium tracking-wide text-brand">
             NgomongYuk
-          </span>
+          </Link>
           <nav className="flex gap-1">
             {links.map((l) => (
               <NavLink

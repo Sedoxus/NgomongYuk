@@ -1,14 +1,20 @@
 import type { BotMode } from './botMode';
 import './bot-avatar.css';
 
+type BotAvatarProps = {
+  mode: BotMode;
+  /** `stage` menyesuaikan ukuran layar pemesanan; `compact` untuk layar mini. */
+  size?: 'stage' | 'compact';
+};
+
 /**
  * Maskot asisten. Semua gerakan ada di bot-avatar.css dan dipilih lewat
  * `data-mode`, jadi tampilan bisa diganti (mis. aset 3D) tanpa menyentuh
  * logika penentu mode.
  */
-export function BotAvatar({ mode }: { mode: BotMode }) {
+export function BotAvatar({ mode, size = 'stage' }: BotAvatarProps) {
   return (
-    <div className="bot-box" aria-hidden="true">
+    <div className={size === 'compact' ? 'bot-box bot-box--compact' : 'bot-box'} aria-hidden="true">
       <div className="bot" data-mode={mode}>
         <div className="bot-halo" />
         <div className="bot-ring" />

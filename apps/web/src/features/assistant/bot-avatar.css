@@ -48,6 +48,12 @@
   }
 }
 
+/* Ukuran tetap untuk layar mini, mis. tiang pesan di landing page. */
+.bot-box.bot-box--compact {
+  transform: scale(0.4);
+  margin: -114px -96px;
+}
+
 .bot {
   --glow: #ffe2d6;
   --soft: rgb(255 226 214 / 20%);
