@@ -19,6 +19,7 @@ function statusText({
   isProcessing,
   error,
 }: Pick<MicDockProps, 'state' | 'isSpeaking' | 'isProcessing' | 'error'>): string {
+  if (state === 'finalizing') return 'Memproses ucapan terakhir...';
   if (state === 'connecting') return 'Meminta izin mikrofon...';
   if (state === 'error') return error ? 'Mikrofon bermasalah' : 'Koneksi mikrofon terputus';
   if (isProcessing) return 'Memproses ucapan...';
@@ -36,6 +37,7 @@ function hintText({
   isTerminal,
 }: Omit<MicDockProps, 'error' | 'onToggle'>): string {
   if (isTerminal) return 'Mikrofon nonaktif. Mulai pesanan baru untuk memesan lagi.';
+  if (state === 'finalizing') return 'Mikrofon sudah mati. Tunggu sebentar sebelum menyalakannya lagi.';
   if (disabled) return 'Menunggu sesi pesanan siap.';
   if (state === 'connecting') return 'Izinkan akses mikrofon di browser.';
   if (state === 'error') return 'Ketuk mikrofon untuk mencoba lagi.';

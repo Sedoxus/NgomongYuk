@@ -167,15 +167,19 @@ function OrderSessionView({
   const isMicActive = asrState === 'connecting' || asrState === 'listening';
   const isProcessing = isAsrProcessing || isAssistantProcessing;
 
+  // Selama finalizing, koneksi lama masih menunggu teks terakhir. Mic baru
+  // baru boleh menyala setelah itu selesai, supaya dua koneksi tidak tumpang tindih.
+  const isFinalizing = asrState === 'finalizing';
+
   const toggleMic = useCallback(() => {
-    if (micDisabled) return;
+    if (micDisabled || isFinalizing) return;
     cancelTts();
     if (isMicActive) {
       void stopAsr();
     } else {
       void startAsr();
     }
-  }, [cancelTts, isMicActive, micDisabled, startAsr, stopAsr]);
+  }, [cancelTts, isFinalizing, isMicActive, micDisabled, startAsr, stopAsr]);
 
   const handleDebugSubmit = useCallback(
     async (text: string) => {
@@ -331,7 +335,7 @@ function OrderSessionView({
           isProcessing={isProcessing}
           isAssistantSpeaking={isTtsSpeaking}
           error={asrError}
-          disabled={micDisabled}
+          disabled={micDisabled || isFinalizing}
           isTerminal={isTerminal}
           onToggle={toggleMic}
         />

@@ -8,6 +8,7 @@ type VoiceCaptionsProps = {
 };
 
 function emptyText(state: StreamState): string {
+  if (state === 'finalizing') return 'Memproses ucapan terakhir...';
   if (state === 'connecting') return 'Menyiapkan mikrofon...';
   if (state === 'listening') return 'Silakan sebutkan pesanan Anda.';
   return 'Hasil ucapan akan tampil di sini.';

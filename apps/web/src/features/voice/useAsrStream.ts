@@ -5,7 +5,15 @@ const TARGET_SAMPLE_RATE = 16_000;
 const SPEECH_THRESHOLD = 0.012;
 const MAX_SOCKET_BUFFER_BYTES = TARGET_SAMPLE_RATE * Float32Array.BYTES_PER_ELEMENT * 2;
 
-export type StreamState = 'idle' | 'connecting' | 'listening' | 'error';
+/** `finalizing`: mikrofon sudah mati, server masih memproses ucapan terakhir. */
+export type StreamState = 'idle' | 'connecting' | 'listening' | 'finalizing' | 'error';
+
+/**
+ * Batas tunggu balasan `closed` dari server setelah klien menekan berhenti.
+ * Harus lebih panjang dari batas tunggu server (8 detik) supaya teks terakhir
+ * sempat sampai dulu.
+ */
+const STOP_FALLBACK_MS = 10_000;
 
 type AsrFinalMessage = {
   type: 'final';
@@ -29,6 +37,7 @@ type AsrMessage =
       turn_id: string;
     }
   | AsrFinalMessage
+  | { type: 'closed' }
   | { type: 'error'; message: string };
 
 export function createFinalDelivery(
@@ -99,16 +108,34 @@ export function useAsrStream({ onFinal, onBargeIn }: UseAsrStreamOptions = {}) {
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const workletRef = useRef<AudioWorkletNode | null>(null);
 
+  const stopTimerRef = useRef<number | null>(null);
+
+  // Menutup koneksi secara sengaja. wsRef dikosongkan dulu supaya onclose
+  // tidak menganggapnya sebagai koneksi yang putus.
+  const closeSocket = useCallback(() => {
+    if (stopTimerRef.current !== null) {
+      window.clearTimeout(stopTimerRef.current);
+      stopTimerRef.current = null;
+    }
+    const ws = wsRef.current;
+    wsRef.current = null;
+    ws?.close(1000);
+  }, []);
+
+  const finishStop = useCallback(() => {
+    closeSocket();
+    setState('idle');
+    setIsProcessing(false);
+  }, [closeSocket]);
+
   const stop = useCallback(async () => {
+    // Berhenti merekam dulu, supaya suara setelah klik tidak ikut diproses.
     workletRef.current?.disconnect();
     if (workletRef.current) workletRef.current.port.onmessage = null;
     workletRef.current = null;
 
     sourceRef.current?.disconnect();
     sourceRef.current = null;
-
-    wsRef.current?.close(1000);
-    wsRef.current = null;
 
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
@@ -118,13 +145,26 @@ export function useAsrStream({ onFinal, onBargeIn }: UseAsrStreamOptions = {}) {
       ctxRef.current = null;
     }
 
-    setState('idle');
     setPartial('');
     setIsSpeaking(false);
-    setIsProcessing(false);
-  }, []);
+
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      finishStop();
+      return;
+    }
+
+    // Koneksi tetap terbuka sampai server membalas `closed`, supaya ucapan
+    // yang sudah masuk tetap diproses. Ada batas waktu kalau balasan tak datang.
+    setState('finalizing');
+    setIsProcessing(true);
+    ws.send(JSON.stringify({ type: 'stop' }));
+    stopTimerRef.current = window.setTimeout(finishStop, STOP_FALLBACK_MS);
+  }, [finishStop]);
 
   const start = useCallback(async () => {
+    // Pastikan tidak ada koneksi lama yang masih menggantung (misal saat finalizing).
+    closeSocket();
     onBargeInRef.current?.();
     setError(null);
     setPartial('');
@@ -161,6 +201,11 @@ export function useAsrStream({ onFinal, onBargeIn }: UseAsrStreamOptions = {}) {
       };
       ws.onclose = () => {
         if (wsRef.current !== ws) return;
+        // Ditutup server saat sedang menunggu teks terakhir: itu bukan error.
+        if (stopTimerRef.current !== null) {
+          finishStop();
+          return;
+        }
         wsRef.current = null;
         setError('Koneksi suara terputus. Mulai lagi untuk menyambung.');
         setState('error');
@@ -176,6 +221,11 @@ export function useAsrStream({ onFinal, onBargeIn }: UseAsrStreamOptions = {}) {
         if (data.type === 'error') {
           setError(data.message);
           setIsProcessing(false);
+          return;
+        }
+        if (data.type === 'closed') {
+          // Server sudah selesai memproses ucapan terakhir.
+          finishStop();
           return;
         }
 
@@ -216,7 +266,7 @@ export function useAsrStream({ onFinal, onBargeIn }: UseAsrStreamOptions = {}) {
       setError(reason instanceof Error ? reason.message : 'Gagal memulai rekaman.');
       setState('error');
     }
-  }, [stop]);
+  }, [closeSocket, stop, finishStop]);
 
   return {
     state,
