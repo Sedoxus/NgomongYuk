@@ -52,4 +52,45 @@ describe('linesFromSlots', () => {
     const { lines } = linesFromSlots([slot('menu_number', 9, 9), slot('quantity', 2)]);
     expect(lines[0]).toMatchObject({ displayNumber: 9, name: 'Cheeseburger' });
   });
+
+  it('menempelkan jumlah yang disebut setelah nama menu', () => {
+    // "Ayam Crispy 5" — pelanggan menyebut angkanya belakangan. Dulu baris ini
+    // masuk sebagai 1 porsi dan angkanya hilang diam-diam.
+    const { lines } = linesFromSlots([slot('menu', 'Ayam Crispy'), slot('quantity', 5)]);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ name: 'Ayam Crispy', quantity: 5 });
+  });
+
+  it('tidak memakai ulang jumlah yang sudah terpakai untuk menu berikutnya', () => {
+    // "dua ayam crispy satu es teh manis": angka 1 milik es teh, bukan ralat
+    // untuk ayam yang jumlahnya sudah disebut.
+    const { lines } = linesFromSlots([
+      slot('quantity', 2),
+      slot('menu', 'Ayam Crispy'),
+      slot('quantity', 1),
+      slot('menu', 'Es Teh Manis'),
+    ]);
+    expect(lines.map((line) => [line.name, line.quantity])).toEqual([
+      ['Ayam Crispy', 2],
+      ['Es Teh Manis', 1],
+    ]);
+  });
+
+  it('mengabaikan tanda baca yang ikut tertandai sebagai menu', () => {
+    // Whisper menutup kalimat dengan titik dan model sesekali menandainya
+    // sebagai nama menu; pelanggan pernah dibalas ". tidak ada di menu kami."
+    const { lines, rejected } = linesFromSlots([
+      slot('menu', 'Ayam Crispy'),
+      slot('quantity', 5),
+      slot('menu', '.'),
+    ]);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ name: 'Ayam Crispy', quantity: 5 });
+    expect(rejected).toEqual([]);
+  });
+
+  it('tetap melaporkan sebutan asli yang tidak ada di menu', () => {
+    const { rejected } = linesFromSlots([slot('menu', ','), slot('menu', 'sisanya')]);
+    expect(rejected).toEqual(['sisanya']);
+  });
 });

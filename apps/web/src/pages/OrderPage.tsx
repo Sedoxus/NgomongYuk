@@ -2,19 +2,20 @@ import { useCallback, useState } from 'react';
 import { useAsrStream } from '../features/voice/useAsrStream';
 import { parseText, type ParseResult } from '../features/nlu/client';
 import {
-  linesFromSlots,
-  mergeLines,
+  applyUtterance,
   orderTotal,
-  removeLines,
   type OrderLine,
+  type OrderUpdate,
 } from '../features/order/orderLines';
 
 type Parsed = { text: string; result: ParseResult | null; error: string | null; ms: number };
 
 export function OrderPage() {
   const [parsed, setParsed] = useState<Parsed[]>([]);
-  const [lines, setLines] = useState<OrderLine[]>([]);
-  const [rejected, setRejected] = useState<string[]>([]);
+  // Isi pesanan dan sebutan yang ditolak selalu berasal dari ucapan yang sama,
+  // jadi disimpan sebagai satu nilai: tidak ada keadaan di mana daftar sudah
+  // berubah tapi peringatannya masih milik ucapan sebelumnya.
+  const [order, setOrder] = useState<OrderUpdate>({ lines: [], rejected: [] });
 
   // Setiap ucapan selesai dikirim ke NLU untuk diubah jadi intent + slot,
   // lalu hasilnya diterapkan ke pesanan yang sedang berjalan.
@@ -22,7 +23,7 @@ export function OrderPage() {
     const started = performance.now();
     try {
       const result = await parseText(text);
-      setRejected(applyToOrder(result, setLines));
+      setOrder((prev) => applyUtterance(prev.lines, result));
       setParsed((prev) =>
         [{ text, result, error: null, ms: Math.round(performance.now() - started) }, ...prev].slice(
           0,
@@ -52,12 +53,9 @@ export function OrderPage() {
   return (
     <div className="flex h-full flex-col items-center gap-5 overflow-y-auto p-4 sm:p-6">
       <OrderBoard
-        lines={lines}
-        rejected={rejected}
-        onClear={() => {
-          setLines([]);
-          setRejected([]);
-        }}
+        lines={order.lines}
+        rejected={order.rejected}
+        onClear={() => setOrder({ lines: [], rejected: [] })}
       />
 
       <VoicePanel
@@ -145,40 +143,6 @@ function UnderstoodOrder({ items }: { items: Parsed[] }) {
 }
 
 /** Terapkan satu hasil NLU ke pesanan yang sedang berjalan. */
-function applyToOrder(
-  result: ParseResult,
-  setLines: React.Dispatch<React.SetStateAction<OrderLine[]>>,
-): string[] {
-  switch (result.intent) {
-    case 'add_order': {
-      const { lines, rejected } = linesFromSlots(result.slots);
-      setLines((prev) => mergeLines(prev, lines));
-      return rejected;
-    }
-    case 'remove_item':
-      setLines((prev) => removeLines(prev, result.slots));
-      return [];
-    case 'cancel_order':
-      setLines([]);
-      return [];
-    case 'update_quantity': {
-      // Jumlah baru menggantikan, bukan menambah.
-      const target = linesFromSlots(result.slots).lines[0];
-      if (!target) return [];
-      setLines((prev) =>
-        prev.map((line) =>
-          line.displayNumber === target.displayNumber
-            ? { ...line, quantity: target.quantity }
-            : line,
-        ),
-      );
-      return [];
-    }
-    default:
-      return []; // greeting, query_menu, dll tidak mengubah pesanan
-  }
-}
-
 /**
  * Order Confirmation Board: isi pesanan yang sudah masuk lewat suara.
  *

@@ -9,6 +9,7 @@ type StreamState = 'idle' | 'connecting' | 'listening' | 'error';
 
 type AsrMessage =
   | { type: 'status'; status: 'processing' | 'idle' }
+  | { type: 'error'; message: string }
   | { type: 'partial' | 'final'; text: string; latency_ms?: number };
 
 type WorkletPacket = {
@@ -52,7 +53,22 @@ export function useAsrStream({ onFinal }: UseAsrStreamOptions = {}) {
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const workletRef = useRef<AudioWorkletNode | null>(null);
 
+  /**
+   * Nomor sesi rekaman; naik setiap kali sesi dimulai atau dihentikan.
+   *
+   * Callback worklet dan WebSocket menutup (closure) variabel sesinya sendiri
+   * dan memeriksa nomor ini sebelum berbuat apa pun, jadi sisa sesi lama tidak
+   * bisa menulis ke layar atau mengirim audio. Tanpa penjaga ini pipeline lama
+   * tetap hidup setiap kali mikrofon ditekan ulang atau halaman ditinggalkan:
+   * pernah terkumpul sepuluh WebSocket mengalir bersamaan, dan karena server
+   * hanya punya satu model_lock, hasil partial selalu basi sebelum sempat
+   * dikerjakan — layar tampak diam padahal audionya sampai.
+   */
+  const sessionRef = useRef(0);
+
   const stop = useCallback(async () => {
+    sessionRef.current += 1;
+
     workletRef.current?.disconnect();
     if (workletRef.current) workletRef.current.port.onmessage = null;
     workletRef.current = null;
@@ -60,7 +76,14 @@ export function useAsrStream({ onFinal }: UseAsrStreamOptions = {}) {
     sourceRef.current?.disconnect();
     sourceRef.current = null;
 
-    wsRef.current?.close(1000);
+    if (wsRef.current) {
+      // Handler dilepas lebih dulu supaya penutupan ini tidak dibaca sebagai
+      // koneksi putus dan memunculkan pesan gangguan.
+      wsRef.current.onclose = null;
+      wsRef.current.onerror = null;
+      wsRef.current.onmessage = null;
+      wsRef.current.close(1000);
+    }
     wsRef.current = null;
 
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -78,40 +101,75 @@ export function useAsrStream({ onFinal }: UseAsrStreamOptions = {}) {
   }, []);
 
   const start = useCallback(async () => {
+    // Satu sesi pada satu waktu. Memulai selalu membereskan yang sebelumnya,
+    // termasuk sesi yang gagal di tengah jalan.
+    await stop();
+    const session = sessionRef.current;
+    const cancelled = () => sessionRef.current !== session;
+
     setError(null);
     setPartial('');
     setIsSpeaking(false);
     setIsProcessing(false);
     setState('connecting');
 
+    let stream: MediaStream | null = null;
+    let ctx: AudioContext | null = null;
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
           echoCancellation: true,
           noiseSuppression: true,
         },
       });
+      if (cancelled()) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
 
-      const ctx = new AudioContext({ sampleRate: TARGET_SAMPLE_RATE });
+      ctx = new AudioContext({ sampleRate: TARGET_SAMPLE_RATE });
       ctxRef.current = ctx;
       await ctx.audioWorklet.addModule('/pcm-worklet.js');
+      if (cancelled()) return;
 
       const ws = new WebSocket(WS_URL);
       ws.binaryType = 'arraybuffer';
       wsRef.current = ws;
 
-      ws.onopen = () => setState('listening');
+      ws.onopen = () => {
+        if (cancelled()) return;
+        setState('listening');
+      };
       ws.onerror = () => {
+        if (cancelled()) return;
         setError('Koneksi ke server suara gagal. Coba mulai lagi.');
         setState('error');
       };
+      // Server bisa mati atau direstart di tengah sesi. Tanpa ini layar tetap
+      // menulis "siap mendengarkan" padahal tidak ada yang mendengarkan lagi.
+      ws.onclose = () => {
+        if (cancelled()) return;
+        setError('Sambungan ke server suara terputus. Tekan mikrofon untuk menyambung lagi.');
+        setState('error');
+      };
       ws.onmessage = (message) => {
+        if (cancelled()) return;
         const data = JSON.parse(String(message.data)) as AsrMessage;
 
         if (data.type === 'status') {
           setIsProcessing(data.status === 'processing');
+          return;
+        }
+
+        // Kegagalan transkripsi di server harus terlihat. Sebelumnya pesan ini
+        // jatuh ke cabang 'final' dan `undefined.trim()` melempar di dalam
+        // onmessage — koneksi tetap hidup tapi layar diam selamanya.
+        if (data.type === 'error') {
+          setIsProcessing(false);
+          setError(data.message);
           return;
         }
 
@@ -121,11 +179,12 @@ export function useAsrStream({ onFinal }: UseAsrStreamOptions = {}) {
           return;
         }
 
-        setFinals((current) => appendFinalTranscript(current, data.text));
+        const finalText = data.text ?? '';
+        setFinals((current) => appendFinalTranscript(current, finalText));
         setPartial('');
         // Hanya hasil final yang diparsing: teks yang masih berubah cuma
         // membuang komputasi dan membuat pesanan berkedip.
-        if (data.text.trim()) onFinalRef.current?.(data.text);
+        if (finalText.trim()) onFinalRef.current?.(finalText);
       };
 
       const source = ctx.createMediaStreamSource(stream);
@@ -134,6 +193,7 @@ export function useAsrStream({ onFinal }: UseAsrStreamOptions = {}) {
       workletRef.current = worklet;
 
       worklet.port.onmessage = (event: MessageEvent<WorkletPacket>) => {
+        if (cancelled()) return;
         const { pcm, rms } = event.data;
         setIsSpeaking(rms >= SPEECH_THRESHOLD);
 
@@ -145,10 +205,19 @@ export function useAsrStream({ onFinal }: UseAsrStreamOptions = {}) {
       source.connect(worklet);
       worklet.connect(ctx.destination);
     } catch (reason) {
+      if (cancelled()) return;
       await stop();
       setError(reason instanceof Error ? reason.message : 'Gagal memulai rekaman.');
       setState('error');
     }
+  }, [stop]);
+
+  // Meninggalkan halaman harus mematikan mikrofon. Sebelumnya stream, worklet
+  // dan WebSocket-nya ikut hidup terus di latar belakang.
+  useEffect(() => {
+    return () => {
+      void stop();
+    };
   }, [stop]);
 
   return {
