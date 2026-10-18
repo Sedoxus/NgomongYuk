@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { KitchenOrder } from '@ngomongyuk/contracts';
 import { isMockDataSource, kitchenRepository, MockKitchenRepository } from '..';
 import { BOARD_SLOTS, useKitchenStore } from '../store';
 import { OrderTile } from './OrderTile';
-
-const UNDO_WINDOW_MS = 6000;
 
 /** Bunyi pendek saat order baru masuk (WebAudio, tanpa file). */
 function chime() {
@@ -33,12 +30,9 @@ function useClock(): string {
 }
 
 export function KitchenBoard() {
-  const { orders, error, lastBumped, lastArrivalAt, connect, bump, undo } = useKitchenStore();
+  const { orders, error, lastArrivalAt, connect, bump } = useKitchenStore();
   const seenArrival = useRef<number | null>(null);
   const clock = useClock();
-  // Toast undo: hilang sendiri setelah UNDO_WINDOW_MS.
-  const [undoExpired, setUndoExpired] = useState<KitchenOrder | null>(null);
-  const undoVisible = lastBumped !== null && undoExpired !== lastBumped;
 
   useEffect(() => connect(), [connect]);
 
@@ -49,13 +43,7 @@ export function KitchenBoard() {
     }
   }, [lastArrivalAt]);
 
-  useEffect(() => {
-    if (!lastBumped) return;
-    const id = setTimeout(() => setUndoExpired(lastBumped), UNDO_WINDOW_MS);
-    return () => clearTimeout(id);
-  }, [lastBumped]);
-
-  // Keyboard = bump bar: 1–8 selesaikan tile ke-n, R undo, N simulasi order (mock).
+  // Keyboard = bump bar: 1–8 proses tile ke-n, N simulasi order (jika mock).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -63,15 +51,13 @@ export function KitchenBoard() {
       if (n >= 1 && n <= BOARD_SLOTS) {
         const order = useKitchenStore.getState().orders[n - 1];
         if (order) void bump(order.id);
-      } else if (e.key === 'r' || e.key === 'R') {
-        void undo();
       } else if ((e.key === 'n' || e.key === 'N') && isMockDataSource) {
         (kitchenRepository as MockKitchenRepository).simulateIncomingOrder();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [bump, undo]);
+  }, [bump]);
 
   const visible = orders.slice(0, BOARD_SLOTS);
   const waiting = orders.length - visible.length;
@@ -108,22 +94,6 @@ export function KitchenBoard() {
           );
         })}
       </div>
-
-      {undoVisible && (
-        <div
-          role="status"
-          className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-full bg-ink px-4 py-2 text-sm text-white shadow-lg"
-        >
-          <span>Order {lastBumped?.orderNumber} selesai</span>
-          <button
-            type="button"
-            onClick={() => void undo()}
-            className="font-medium text-amber underline-offset-2 hover:underline"
-          >
-            Batalkan (R)
-          </button>
-        </div>
-      )}
     </div>
   );
 }

@@ -18,6 +18,43 @@
   --color-photo: #f3ede4;
   --font-display: 'Oswald', 'Arial Narrow', sans-serif;
   --font-sans: 'Rubik', system-ui, sans-serif;
+
+  /* Layar pemesanan: panggung gelap + struk kertas */
+  --color-night: #100e12;
+  --color-night-raised: #18151b;
+  --color-night-chip: #1d1a20;
+  --color-night-line: #2c2730;
+  --color-night-edge: #3a3440;
+  --color-night-ink: #f7f3ef;
+  --color-night-muted: #b9b0ab;
+  --color-night-faint: #8f8682;
+  --color-voice: #6cc0ff;
+  --color-voice-soft: #8fcaf5;
+  --color-voice-deep: #11263b;
+  --color-paper: #fbf8f5;
+  --color-paper-ink: #141014;
+  --color-paper-muted: #6b6166;
+  --color-paper-line: #d9d0ca;
+  --color-paper-mark: #fff1d1;
+  --color-confirm: #ffcf66;
+  --color-confirm-deep: #2e2410;
+  --color-confirm-line: #6b5313;
+  --color-done: #a8e9c4;
+  --color-done-glow: #5be49b;
+  --color-done-deep: #10291c;
+  --color-done-line: #1f5a3a;
+  --color-alert: #ff8a9a;
+  --color-alert-deep: #2b1418;
+  --color-alert-line: #6b2030;
+
+  /* Landing page: papan petunjuk drive-thru */
+  --font-signage: 'Archivo', 'Arial Narrow', system-ui, sans-serif;
+  --font-receipt: 'DM Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --color-asphalt: #1c1b1e;
+  --color-asphalt-raised: #26252a;
+  --color-asphalt-edge: #3a383f;
+  --color-lane: #f3f1ec;
+  --color-lane-muted: #bdb9c2;
 }
 
 html,
@@ -38,67 +75,467 @@ body[data-kiosk='true'] {
   overflow: hidden;
 }
 
-@property --voice-progress {
-  syntax: '<percentage>';
-  inherits: false;
-  initial-value: 0%;
+/* ================= Layar pemesanan ================= */
+
+/* Lampu sorot & lantai berperspektif di belakang bot. */
+.order-spot {
+  pointer-events: none;
+  position: absolute;
+  left: 50%;
+  top: -10%;
+  width: 900px;
+  height: 900px;
+  margin-left: -450px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 226 214 / 6%) 0%, transparent 60%);
+}
+.order-floor {
+  pointer-events: none;
+  position: absolute;
+  left: -40%;
+  right: -40%;
+  top: 34%;
+  height: 420px;
+  background-image:
+    linear-gradient(#272229 1.5px, transparent 1.5px),
+    linear-gradient(90deg, #272229 1.5px, transparent 1.5px);
+  background-size: 56px 56px;
+  background-position: center top;
+  transform: perspective(520px) rotateX(64deg);
+  transform-origin: 50% 0;
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 30%);
+}
+@media (min-width: 1024px) {
+  .order-floor {
+    top: 52%;
+  }
 }
 
-.voice-ring {
-  --voice-progress: 0%;
+.order-rise {
+  animation: order-rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* Titik status di chip panggung. */
+.status-dot {
+  --dot: #7d7479;
+  display: block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--dot);
+}
+.status-dot[data-tone='warm'] {
+  --dot: #ffe2d6;
+}
+.status-dot[data-tone='blue'] {
+  --dot: var(--color-voice);
+}
+.status-dot[data-tone='amber'] {
+  --dot: var(--color-amber);
+}
+.status-dot[data-tone='red'] {
+  --dot: #ff4d63;
+}
+.status-dot[data-tone='green'] {
+  --dot: var(--color-done-glow);
+}
+.status-dot[data-pulse='true'] {
+  animation: status-pulse 1.4s ease-out infinite;
+}
+
+/* Bubble jawaban asisten: ekor menunjuk ke bot (atas di HP, kiri di desktop). */
+.assistant-bubble {
+  transition:
+    opacity 0.35s,
+    transform 0.45s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+.assistant-bubble[data-state='hidden'] {
+  opacity: 0;
+  transform: translateY(14px) scale(0.94);
+}
+.assistant-bubble[data-state='dimmed'] {
+  opacity: 0.5;
+}
+.assistant-bubble-tail {
+  position: absolute;
+  left: 50%;
+  top: -9px;
+  width: 22px;
+  height: 22px;
+  margin-left: -11px;
+  border-radius: 4px;
+  background: var(--color-paper);
+  transform: rotate(45deg);
+}
+@media (min-width: 1024px) {
+  .assistant-bubble-tail {
+    left: -9px;
+    top: 50%;
+    margin: -11px 0 0;
+  }
+}
+.speech-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 14px;
+}
+.speech-bars i {
+  display: block;
+  width: 3px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-brand-dark);
+  animation: speech-bar 0.45s ease-in-out infinite alternate;
+}
+.speech-bars i:nth-child(2) {
+  animation-delay: -0.2s;
+}
+.speech-bars i:nth-child(3) {
+  animation-delay: -0.1s;
+}
+.speech-bars i:nth-child(4) {
+  animation-delay: -0.3s;
+}
+
+/* Subtitle ucapan pelanggan. */
+.caption-stack {
+  mask-image: linear-gradient(to bottom, transparent 0, #000 34px);
+}
+.caption-word {
+  animation: caption-word 0.25s ease-out;
+}
+.caption-caret {
+  display: block;
+  width: 2px;
+  height: 1.1em;
+  align-self: center;
+  background: var(--color-voice);
+  animation: caption-caret 1s steps(1) infinite;
+}
+.thinking-dots {
+  display: inline-flex;
+  gap: 4px;
+}
+.thinking-dots i {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-amber);
+  animation: thinking-dot 1.2s ease-in-out infinite;
+}
+.thinking-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.thinking-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+/* Tombol mikrofon: cincin berdenyut saat mendengar, lebih cepat saat ada suara. */
+.mic-button {
+  position: relative;
   display: grid;
-  height: 6.5rem;
-  width: 6.5rem;
-  cursor: pointer;
+  flex: none;
   place-items: center;
   border: 0;
-  border-radius: 999px;
-  padding: 4px;
-  color: var(--color-ink-muted);
-  background: conic-gradient(from -90deg, var(--color-listening) var(--voice-progress), #d4d4d4 0);
-  box-shadow: 0 8px 24px rgb(31 41 55 / 8%);
+  border-radius: 50%;
+  cursor: pointer;
+  color: #fff;
+  background: var(--color-brand);
+  box-shadow:
+    0 10px 26px rgb(228 0 43 / 35%),
+    inset 0 2px 0 rgb(255 255 255 / 25%),
+    inset 0 -4px 0 rgb(0 0 0 / 22%);
   transition:
-    --voice-progress 520ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 220ms ease;
+    transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1),
+    background 0.3s,
+    box-shadow 0.3s,
+    color 0.3s;
 }
-
-.voice-ring:hover {
+.mic-button:hover {
   transform: translateY(-1px);
-  box-shadow: 0 10px 28px rgb(31 41 55 / 12%);
 }
-
-.voice-ring:active {
-  transform: scale(0.98);
+.mic-button:active {
+  transform: scale(0.96);
 }
-
-.voice-ring:focus-visible {
-  outline: 3px solid rgb(59 130 246 / 28%);
+.mic-button:focus-visible {
+  outline: 3px solid var(--color-voice);
   outline-offset: 4px;
 }
-
-.voice-ring[data-speaking='true'] {
-  --voice-progress: 100%;
-  transform: scale(1.035);
-  box-shadow: 0 10px 30px rgb(59 130 246 / 18%);
+.mic-button::before,
+.mic-button::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: -6px;
+  border: 2px solid var(--color-voice);
+  border-radius: 50%;
+  opacity: 0;
+}
+.mic-button:is([data-state='listening'], [data-state='voice'], [data-state='connecting']) {
+  color: var(--color-voice);
+  background: var(--color-voice-deep);
+  box-shadow: 0 0 0 3px var(--color-voice);
+}
+.mic-button[data-state='listening']::before {
+  animation: mic-ring 2.4s ease-out infinite;
+}
+.mic-button[data-state='voice'] {
+  transform: scale(1.06);
+}
+.mic-button[data-state='voice']::before,
+.mic-button[data-state='voice']::after {
+  animation: mic-ring 1s ease-out infinite;
+}
+.mic-button[data-state='voice']::after {
+  animation-delay: 0.5s;
+}
+.mic-button[data-state='connecting']::before {
+  opacity: 1;
+  border-top-color: transparent;
+  border-right-color: transparent;
+  animation: mic-spin 0.9s linear infinite;
+}
+.mic-button[data-state='error'] {
+  color: #ff5c72;
+  background: var(--color-alert-deep);
+  box-shadow: 0 0 0 3px #ff4d63;
+}
+.mic-button:disabled {
+  cursor: not-allowed;
+  color: #7d7479;
+  background: #2b2630;
+  box-shadow: none;
+  transform: none;
+}
+.mic-button:disabled::before,
+.mic-button:disabled::after {
+  animation: none;
+  opacity: 0;
 }
 
-.voice-ring[data-active='true'] .voice-ring__inner {
-  color: var(--color-listening-dark);
+/* Gelombang suara di pil mikrofon. */
+.voice-wave {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 44px;
+}
+.voice-wave i {
+  display: block;
+  flex: none;
+  width: 3px;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--color-night-edge);
+}
+.voice-wave i:nth-child(n + 13) {
+  display: none;
+}
+@media (max-width: 1023px) {
+  /* Di HP ruang pil sempit: gelombang hanya tampil saat mikrofon menyala. */
+  .voice-wave[data-state='off'] {
+    display: none;
+  }
+}
+@media (min-width: 1024px) {
+  .voice-wave i:nth-child(n + 13) {
+    display: block;
+  }
+}
+.voice-wave[data-state='quiet'] i {
+  background: #3d6688;
+  animation: wave-quiet 2.4s ease-in-out infinite;
+}
+.voice-wave[data-state='live'] i {
+  background: var(--color-voice);
+  animation: wave-live 0.8s ease-in-out infinite alternate;
+}
+.voice-wave i:nth-child(2n) {
+  animation-duration: 0.62s;
+}
+.voice-wave i:nth-child(3n) {
+  animation-delay: -0.4s;
+}
+.voice-wave i:nth-child(4n + 1) {
+  animation-duration: 1.05s;
+}
+.voice-wave i:nth-child(5n + 2) {
+  animation-delay: -0.7s;
+}
+.voice-wave i:nth-child(7n) {
+  animation-duration: 0.5s;
 }
 
-.voice-ring__inner {
-  display: grid;
-  height: 100%;
-  width: 100%;
-  place-items: center;
-  border-radius: inherit;
-  background: var(--color-surface);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 70%);
+/* Struk: tepi bawah bergerigi, baris baru "tercetak", cap status. */
+.receipt::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -10px;
+  height: 10px;
+  background: radial-gradient(circle at 8px 10px, transparent 6.5px, var(--color-paper) 7px) 0 0 /
+    16px 10px repeat-x;
+}
+.receipt-row {
+  transition: background 0.8s;
+}
+.receipt-row[data-new='true'] {
+  background: var(--color-paper-mark);
+  animation: receipt-print 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.receipt-stamp {
+  pointer-events: none;
+  position: absolute;
+  right: 14px;
+  top: 96px;
+  padding: 5px 12px;
+  border: 3px solid currentColor;
+  border-radius: 8px;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  opacity: 0.9;
+  transform: rotate(-12deg);
+  animation: receipt-stamp 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+
+.order-scrim {
+  animation: order-fade 0.3s ease-out;
+}
+
+@keyframes order-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes order-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes status-pulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--dot);
+  }
+  100% {
+    box-shadow: 0 0 0 9px transparent;
+  }
+}
+@keyframes speech-bar {
+  from {
+    height: 4px;
+  }
+  to {
+    height: 14px;
+  }
+}
+@keyframes caption-word {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes caption-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes thinking-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+@keyframes mic-ring {
+  0% {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+@keyframes mic-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes wave-live {
+  from {
+    height: 5px;
+  }
+  to {
+    height: 38px;
+  }
+}
+@keyframes wave-quiet {
+  0%,
+  100% {
+    height: 4px;
+  }
+  50% {
+    height: 9px;
+  }
+}
+@keyframes receipt-print {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes receipt-stamp {
+  from {
+    opacity: 0;
+    transform: rotate(-12deg) scale(2.2);
+  }
+  to {
+    opacity: 0.9;
+    transform: rotate(-12deg) scale(1);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .voice-ring {
-    transition: none;
+  .order-rise,
+  .status-dot,
+  .assistant-bubble,
+  .speech-bars i,
+  .caption-word,
+  .caption-caret,
+  .thinking-dots i,
+  .mic-button,
+  .mic-button::before,
+  .mic-button::after,
+  .voice-wave i,
+  .receipt-row,
+  .receipt-stamp,
+  .order-scrim {
+    animation: none !important;
+    transition: none !important;
   }
 }

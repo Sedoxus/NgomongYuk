@@ -1,391 +1,431 @@
-import { useCallback, useState } from 'react';
-import { useAsrStream } from '../features/voice/useAsrStream';
-import { parseText, type ParseResult } from '../features/nlu/client';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { AssistantPhase, AssistantTurnResponse, OrderSummary } from '@ngomongyuk/contracts';
+import { useVoiceSession } from '../features/session/useVoiceSession';
+import { AssistantBubble } from '../features/assistant/AssistantBubble';
+import { BotAvatar } from '../features/assistant/BotAvatar';
 import {
-  applyUtterance,
-  orderTotal,
-  type OrderLine,
-  type OrderUpdate,
-} from '../features/order/orderLines';
+  deriveBotMode,
+  describeBotMode,
+  type BotIntroStage,
+  type BotModeInput,
+} from '../features/assistant/botMode';
+import { DebugTextInput } from '../features/assistant/DebugTextInput';
+import { useAssistantTurn } from '../features/assistant/useAssistantTurn';
+import { useBotIntro } from '../features/assistant/useBotIntro';
+import { findNewItemIds } from '../features/order/newItems';
+import { shortOrderNumber } from '../features/order/orderNumber';
+import { OrderPhaseCard } from '../features/order/OrderPhaseCard';
+import { OrderReceipt } from '../features/order/OrderReceipt';
+import { OrderSheet, type OrderSheetPeek } from '../features/order/OrderSheet';
+import { OrderSteps } from '../features/order/OrderSteps';
+import { MicDock } from '../features/voice/MicDock';
+import { VoiceCaptions } from '../features/voice/VoiceCaptions';
+import { useAsrStream, type AsrFinalEvent } from '../features/voice/useAsrStream';
+import { useSpeechSynthesis } from '../features/voice/useSpeechSynthesis';
+import { formatRupiah } from '../lib/format';
+import { useMediaQuery } from '../lib/useMediaQuery';
 
-type Parsed = { text: string; result: ParseResult | null; error: string | null; ms: number };
-
-export function OrderPage() {
-  const [parsed, setParsed] = useState<Parsed[]>([]);
-  // Isi pesanan dan sebutan yang ditolak selalu berasal dari ucapan yang sama,
-  // jadi disimpan sebagai satu nilai: tidak ada keadaan di mana daftar sudah
-  // berubah tapi peringatannya masih milik ucapan sebelumnya.
-  const [order, setOrder] = useState<OrderUpdate>({ lines: [], rejected: [] });
-
-  // Setiap ucapan selesai dikirim ke NLU untuk diubah jadi intent + slot,
-  // lalu hasilnya diterapkan ke pesanan yang sedang berjalan.
-  const handleFinal = useCallback(async (text: string) => {
-    const started = performance.now();
-    try {
-      const result = await parseText(text);
-      setOrder((prev) => applyUtterance(prev.lines, result));
-      setParsed((prev) =>
-        [{ text, result, error: null, ms: Math.round(performance.now() - started) }, ...prev].slice(
-          0,
-          4,
-        ),
-      );
-    } catch (err) {
-      setParsed((prev) =>
-        [
-          {
-            text,
-            result: null,
-            error: err instanceof Error ? err.message : 'NLU tidak bisa dihubungi',
-            ms: 0,
-          },
-          ...prev,
-        ].slice(0, 4),
-      );
-    }
-  }, []);
-
-  const { state, partial, finals, isSpeaking, isProcessing, error, start, stop } = useAsrStream({
-    onFinal: handleFinal,
-  });
-  const isActive = state === 'listening' || state === 'connecting';
-
-  return (
-    <div className="flex h-full flex-col items-center gap-5 overflow-y-auto p-4 sm:p-6">
-      <OrderBoard
-        lines={order.lines}
-        rejected={order.rejected}
-        onClear={() => setOrder({ lines: [], rejected: [] })}
-      />
-
-      <VoicePanel
-        state={state}
-        active={isActive}
-        speaking={isSpeaking}
-        processing={isProcessing}
-        partial={partial}
-        finals={finals}
-        error={error}
-        onToggle={() => (isActive ? void stop() : void start())}
-      />
-
-      {parsed.length > 0 && <UnderstoodOrder items={parsed} />}
-    </div>
-  );
-}
-
-const SLOT_STYLE: Record<string, string> = {
-  menu: 'bg-brand text-white',
-  quantity: 'bg-ink text-white',
-  variant: 'bg-amber/25 text-[#8a6100]',
-  menu_number: 'bg-brand-dark text-white',
-  menu_ref: 'bg-canvas text-ink-muted',
+type TurnViewState = {
+  responseText: string | null;
+  needsClarification: boolean;
+  order: OrderSummary | null;
+  newItemIds: string[];
 };
 
-/** Hasil NLU: apa yang dipahami sistem dari ucapan tadi. */
-function UnderstoodOrder({ items }: { items: Parsed[] }) {
+/** Fase yang membuka struk otomatis di HP: pelanggan perlu memeriksa atau melihat nomornya. */
+const SHEET_AUTO_OPEN_PHASES: ReadonlySet<AssistantPhase> = new Set([
+  'awaiting_confirmation',
+  'submitted',
+  'cancelled',
+]);
+
+type OrderSessionViewProps = {
+  sessionId: string | null;
+  phase: ReturnType<typeof useVoiceSession>['phase'];
+  isSessionLoading: boolean;
+  sessionError: string | null;
+  introStage: BotIntroStage;
+  onRetrySession: () => Promise<void>;
+  onStartNewOrder: () => Promise<void>;
+  onTurnSuccess: (sessionId: string, response: AssistantTurnResponse) => void;
+};
+
+export function OrderPage() {
+  const voiceSession = useVoiceSession();
+  const { setPhase, startNewOrder } = voiceSession;
+  const currentSessionId = useRef(voiceSession.sessionId);
+  // Intro bot diputar sekali per pelanggan, bukan setiap kali sesi dibuat ulang.
+  const [introRun, setIntroRun] = useState(0);
+  const introStage = useBotIntro(introRun);
+
+  useLayoutEffect(() => {
+    currentSessionId.current = voiceSession.sessionId;
+  }, [voiceSession.sessionId]);
+
+  const handleTurnSuccess = useCallback(
+    (turnSessionId: string, response: AssistantTurnResponse) => {
+      if (currentSessionId.current !== turnSessionId) return;
+      setPhase(response.phase);
+    },
+    [setPhase],
+  );
+
+  const handleStartNewOrder = useCallback(async () => {
+    setIntroRun((run) => run + 1);
+    await startNewOrder();
+  }, [startNewOrder]);
+
   return (
-    <section className="w-full max-w-2xl shrink-0 rounded-xl border border-line bg-surface p-5 sm:p-6">
-      <h2 className="font-display text-xl font-medium tracking-wide text-brand">
-        Yang kami pahami
-      </h2>
-
-      <ul className="mt-4 space-y-3">
-        {items.map((item, i) => (
-          <li key={i} className="rounded-lg border border-line p-3">
-            <p className="text-sm text-ink">{item.text}</p>
-
-            {item.error ? (
-              <p className="mt-2 text-xs text-brand">{item.error}</p>
-            ) : (
-              item.result && (
-                <>
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <span className="rounded bg-ink px-2 py-0.5 font-display text-xs font-medium tracking-wide text-white">
-                      {item.result.intent}
-                    </span>
-                    <span className="text-[11px] text-ink-muted">
-                      {(item.result.confidence * 100).toFixed(0)}%
-                    </span>
-                    {item.result.needs_review && (
-                      <span className="rounded-full bg-amber/25 px-2 py-0.5 text-[11px] font-medium text-[#8a6100]">
-                        perlu dicek
-                      </span>
-                    )}
-                    <span className="ml-auto font-mono text-[11px] text-ink-faint">
-                      {item.result.engine} · {item.ms} ms
-                    </span>
-                  </div>
-
-                  {item.result.slots.length > 0 && (
-                    <ul className="mt-2 flex flex-wrap gap-1.5">
-                      {item.result.slots.map((slot, j) => (
-                        <li
-                          key={j}
-                          className={`rounded px-2 py-0.5 text-[11px] font-medium ${
-                            SLOT_STYLE[slot.type] ?? 'bg-canvas text-ink'
-                          }`}
-                        >
-                          {slot.type}: {String(slot.value)}
-                          {slot.display_number !== null && ` #${slot.display_number}`}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </>
-              )
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
+    <OrderSessionView
+      key={voiceSession.sessionId ?? 'no-session'}
+      sessionId={voiceSession.sessionId}
+      phase={voiceSession.phase}
+      isSessionLoading={voiceSession.isLoading}
+      sessionError={voiceSession.error}
+      introStage={introStage}
+      onRetrySession={startNewOrder}
+      onStartNewOrder={handleStartNewOrder}
+      onTurnSuccess={handleTurnSuccess}
+    />
   );
 }
 
-/** Terapkan satu hasil NLU ke pesanan yang sedang berjalan. */
-/**
- * Order Confirmation Board: isi pesanan yang sudah masuk lewat suara.
- *
- * Ini bukan daftar menu — menu ada di halaman Menu Board. Yang tampil di sini
- * hanya apa yang benar-benar dipesan pelanggan.
- */
-function OrderBoard({
-  lines,
-  rejected,
-  onClear,
-}: {
-  lines: OrderLine[];
-  rejected: string[];
-  onClear: () => void;
-}) {
-  const total = orderTotal(lines);
+function OrderSessionView({
+  sessionId,
+  phase,
+  isSessionLoading,
+  sessionError,
+  introStage,
+  onRetrySession,
+  onStartNewOrder,
+  onTurnSuccess,
+}: OrderSessionViewProps) {
+  const [turnView, setTurnView] = useState<TurnViewState>({
+    responseText: null,
+    needsClarification: false,
+    order: null,
+    newItemIds: [],
+  });
+
+  const {
+    speak: speakTts,
+    cancel: cancelTts,
+    isSpeaking: isTtsSpeaking,
+    isMuted,
+    toggleMute,
+    isSupported: isTtsSupported,
+  } = useSpeechSynthesis();
+
+  const handleTurnSuccess = useCallback(
+    (response: AssistantTurnResponse) => {
+      if (!sessionId) return;
+      onTurnSuccess(sessionId, response);
+      setTurnView((previous) => ({
+        responseText: response.responseText,
+        needsClarification: response.needsClarification,
+        order: response.order,
+        newItemIds: findNewItemIds(previous.order, response.order),
+      }));
+      if (response.responseText) {
+        speakTts(response.responseText);
+      }
+    },
+    [onTurnSuccess, sessionId, speakTts],
+  );
+
+  const assistantTurn = useAssistantTurn({
+    sessionId,
+    onTurnSuccess: handleTurnSuccess,
+  });
+  const { submitTurn, isProcessing: isAssistantProcessing, error: assistantError } = assistantTurn;
+  const isTerminal = phase === 'submitted' || phase === 'cancelled';
+  const isSessionReady = Boolean(sessionId) && !isSessionLoading;
+  const micDisabled = !isSessionReady || isTerminal;
+
+  const handleFinal = useCallback(
+    (event: AsrFinalEvent) => {
+      if (!sessionId || isSessionLoading || isTerminal) return;
+      void submitTurn(event.text, event.turn_id, event.connectionId);
+    },
+    [isSessionLoading, isTerminal, sessionId, submitTurn],
+  );
+
+  const asr = useAsrStream({
+    onFinal: handleFinal,
+    onBargeIn: cancelTts,
+  });
+  const {
+    state: asrState,
+    partial,
+    finals,
+    isSpeaking: isCustomerSpeaking,
+    isProcessing: isAsrProcessing,
+    error: asrError,
+    start: startAsr,
+    stop: stopAsr,
+  } = asr;
+  const isMicActive = asrState === 'connecting' || asrState === 'listening';
+  const isProcessing = isAsrProcessing || isAssistantProcessing;
+
+  // Selama finalizing, koneksi lama masih menunggu teks terakhir. Mic baru
+  // baru boleh menyala setelah itu selesai, supaya dua koneksi tidak tumpang tindih.
+  const isFinalizing = asrState === 'finalizing';
+
+  const toggleMic = useCallback(() => {
+    if (micDisabled || isFinalizing) return;
+    cancelTts();
+    if (isMicActive) {
+      void stopAsr();
+    } else {
+      void startAsr();
+    }
+  }, [cancelTts, isFinalizing, isMicActive, micDisabled, startAsr, stopAsr]);
+
+  const handleDebugSubmit = useCallback(
+    async (text: string) => {
+      if (!sessionId || isSessionLoading || isTerminal) return;
+      cancelTts();
+      await submitTurn(text, `debug-${crypto.randomUUID()}`, 'debug-input');
+    },
+    [cancelTts, isSessionLoading, isTerminal, sessionId, submitTurn],
+  );
+
+  useEffect(() => {
+    if (isTerminal) {
+      void stopAsr();
+      cancelTts();
+    }
+  }, [cancelTts, isTerminal, stopAsr]);
+
+  // Di HP struk adalah bottom sheet. Pilihan buka/tutup pelanggan berlaku untuk
+  // fase saat itu; begitu fase berganti, sheet mengikuti SHEET_AUTO_OPEN_PHASES.
+  const isDesktop = useMediaQuery('(min-width: 1024px)', true);
+  const [sheet, setSheet] = useState({ phase, isOpen: false });
+  const isSheetOpen =
+    sheet.phase === phase ? sheet.isOpen : phase !== null && SHEET_AUTO_OPEN_PHASES.has(phase);
+
+  const botInput: BotModeInput = {
+    intro: introStage,
+    phase,
+    isSessionLoading,
+    hasError: Boolean(sessionError) || asrState === 'error' || Boolean(assistantError),
+    asrState,
+    isCustomerSpeaking,
+    isProcessing,
+    isAssistantSpeaking: isTtsSpeaking,
+    needsClarification: turnView.needsClarification,
+  };
+  const botMode = deriveBotMode(botInput);
+  const botStatus = describeBotMode(botMode, botInput);
 
   return (
-    <section className="w-full max-w-2xl shrink-0 rounded-xl border border-line bg-surface p-5 sm:p-6">
-      <div className="flex items-baseline gap-3">
-        <h2 className="font-display text-xl font-medium tracking-wide text-brand">Pesanan Anda</h2>
-        {lines.length > 0 && (
+    <div className="relative flex h-full flex-col overflow-hidden bg-night text-night-ink lg:grid lg:grid-cols-[minmax(0,1fr)_440px] lg:grid-rows-[auto_minmax(0,1fr)_auto]">
+      <header className="relative z-10 flex flex-none items-center justify-between gap-3 px-4 py-3 lg:col-span-2 lg:border-b lg:border-[#221e25] lg:px-7 lg:py-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span
+            aria-hidden="true"
+            className="grid size-9 flex-none place-items-center rounded-[11px] bg-brand text-white shadow-[inset_0_-3px_0_rgb(0_0_0/20%)]"
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
+              <path d="M9 11v2" />
+              <path d="M12 9v6" />
+              <path d="M15 11v2" />
+            </svg>
+          </span>
+          <div>
+            <p className="hidden font-display text-[19px] leading-none font-semibold tracking-wide sm:block">
+              NgomongYuk
+            </p>
+            <h1 className="sr-only lg:not-sr-only lg:mt-1 lg:text-xs lg:text-night-muted">
+              Pesan dengan suara
+            </h1>
+          </div>
+        </div>
+
+        <OrderSteps phase={phase} />
+
+        {isTtsSupported ? (
           <button
             type="button"
-            onClick={onClear}
-            className="ml-auto text-xs text-ink-muted underline-offset-2 hover:underline"
+            onClick={toggleMute}
+            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full border border-night-edge bg-night-chip px-3 text-sm font-medium text-night-ink transition hover:border-night-muted focus-visible:outline-2 focus-visible:outline-voice"
+            aria-label={isMuted ? 'Nyalakan suara asisten' : 'Bisukan suara asisten'}
           >
-            Kosongkan
+            {isMuted ? <SpeakerOffIcon /> : <SpeakerIcon />}
+            <span className="hidden lg:inline">{isMuted ? 'Bisu' : 'Suara Aktif'}</span>
           </button>
+        ) : (
+          <span aria-hidden="true" className="w-11" />
         )}
-      </div>
+      </header>
 
-      {rejected.length > 0 && (
-        <p className="mt-3 rounded-lg border border-amber/40 bg-amber/10 px-3 py-2 text-sm text-[#8a6100]">
-          <span className="font-medium">{rejected.join(', ')}</span> tidak ada di menu kami.
-        </p>
-      )}
-
-      {lines.length === 0 ? (
-        <p className="mt-4 rounded-lg border border-dashed border-line py-10 text-center text-sm text-ink-faint">
-          Belum ada pesanan. Sebutkan pesanan Anda lewat suara.
-        </p>
-      ) : (
-        <>
-          <ul className="mt-4 divide-y divide-line">
-            {lines.map((line, i) => (
-              <li key={`${line.displayNumber}-${i}`} className="flex items-start gap-3 py-3">
-                <span
-                  className={`inline-flex h-7 min-w-7 flex-none items-center justify-center rounded px-1.5 font-display text-sm font-medium ${
-                    line.displayNumber !== null ? 'bg-brand text-white' : 'bg-canvas text-ink-faint'
-                  }`}
-                >
-                  {line.displayNumber}
-                </span>
-                <div className="flex-1">
-                  <p className="font-medium leading-snug">
-                    {line.quantity} × {line.name}
-                  </p>
-                  {line.notes.length > 0 && (
-                    <p className="mt-0.5 text-xs font-medium uppercase text-brand-dark">
-                      {line.notes.join(' · ')}
-                    </p>
-                  )}
-                </div>
-                <span className="font-medium">
-                  Rp {(line.quantity * line.unitPrice).toLocaleString('id-ID')}
-                </span>
-              </li>
-            ))}
-          </ul>
-
-          <div className="mt-4 flex items-baseline justify-between border-t border-line pt-4">
-            <span className="text-sm font-medium text-ink-muted">Total</span>
-            <span className="font-display text-2xl font-medium text-brand">
-              Rp {total.toLocaleString('id-ID')}
-            </span>
-          </div>
-        </>
-      )}
-    </section>
-  );
-}
-
-function VoicePanel({
-  state,
-  active,
-  speaking,
-  processing,
-  partial,
-  finals,
-  error,
-  onToggle,
-}: {
-  state: string;
-  active: boolean;
-  speaking: boolean;
-  processing: boolean;
-  partial: string;
-  finals: string[];
-  error: string | null;
-  onToggle: () => void;
-}) {
-  const status = error
-    ? 'Terjadi gangguan'
-    : state === 'connecting'
-      ? 'Menyambungkan mikrofon'
-      : speaking
-        ? 'Suara terdeteksi'
-        : processing
-          ? 'Memproses ucapan'
-          : active
-            ? 'Siap mendengarkan'
-            : 'Tekan untuk mulai';
-
-  return (
-    <section className="grid w-full max-w-2xl shrink-0 overflow-hidden rounded-xl border border-line bg-surface md:grid-cols-[220px_1fr]">
-      <div className="flex flex-col items-center justify-center px-6 py-7 text-center">
-        <h2 className="font-display text-xl font-medium tracking-wide text-ink">
-          Pesan dengan suara
-        </h2>
-        <p className="mt-1 min-h-5 text-sm text-ink-muted" aria-live="polite">
-          {status}
-        </p>
-
-        <MicButton active={active} speaking={speaking} onClick={onToggle} />
-
-        <p className="mt-3 text-xs leading-5 text-ink-faint">
-          {active ? 'Tekan lagi untuk berhenti' : 'Ucapan sebelumnya tetap tersimpan'}
-        </p>
-      </div>
-
-      <TranscriptPanel
-        state={state}
-        partial={partial}
-        finals={finals}
-        processing={processing}
-        error={error}
-      />
-    </section>
-  );
-}
-
-function MicButton({
-  active,
-  speaking,
-  onClick,
-}: {
-  active: boolean;
-  speaking: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="voice-ring mt-5"
-      data-active={active}
-      data-speaking={active && speaking}
-      aria-label={active ? 'Berhenti mendengarkan' : 'Mulai mendengarkan'}
-      aria-pressed={active}
-      title={active ? 'Berhenti mendengarkan' : 'Mulai mendengarkan'}
-    >
-      <span className="voice-ring__inner" aria-hidden="true">
-        <svg
-          width="30"
-          height="30"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+      <div className="relative min-h-0 flex-1 overflow-hidden lg:contents">
+        <section
+          aria-label="Asisten suara"
+          className="relative flex h-full flex-col items-center overflow-hidden px-4 pb-16 lg:col-start-1 lg:row-start-2 lg:h-auto lg:min-h-0 lg:px-8 lg:pt-3 lg:pb-0"
         >
-          <rect x="9" y="3" width="6" height="11" rx="3" />
-          <path d="M5 11a7 7 0 0 0 14 0" />
-          <line x1="12" y1="18" x2="12" y2="21" />
-        </svg>
-      </span>
-    </button>
+          <div className="order-spot" aria-hidden="true" />
+          <div className="order-floor" aria-hidden="true" />
+
+          <p className="relative z-10 inline-flex flex-none items-center gap-2 rounded-full border border-[#342f37] bg-night-chip px-3.5 py-1.75 text-[13px] font-medium">
+            <span
+              className="status-dot"
+              data-tone={botStatus.tone}
+              data-pulse={botStatus.pulse}
+              aria-hidden="true"
+            />
+            {botStatus.label}
+          </p>
+
+          <div className="relative z-10 flex w-full flex-none flex-col items-center lg:min-h-0 lg:flex-1 lg:flex-row lg:justify-center lg:gap-3">
+            <BotAvatar mode={botMode} />
+            <AssistantBubble
+              responseText={turnView.responseText}
+              needsClarification={turnView.needsClarification}
+              error={assistantError}
+              isSpeaking={isTtsSpeaking}
+              isHidden={introStage === 'enter'}
+              isDimmed={isMicActive && (isCustomerSpeaking || isProcessing)}
+            />
+          </div>
+
+          <VoiceCaptions
+            state={asrState}
+            partial={partial}
+            finals={finals}
+            isProcessing={isProcessing}
+          />
+        </section>
+
+        <OrderSheet
+          isDesktop={isDesktop}
+          isOpen={isSheetOpen}
+          onToggle={() => setSheet({ phase, isOpen: !isSheetOpen })}
+          onClose={() => setSheet({ phase, isOpen: false })}
+          peek={sheetPeek(phase, turnView.order)}
+        >
+          <OrderReceipt order={turnView.order} phase={phase} newItemIds={turnView.newItemIds} />
+          <OrderPhaseCard
+            phase={phase}
+            isSessionLoading={isSessionLoading}
+            sessionError={sessionError}
+            onRetrySession={() => void onRetrySession()}
+            onStartNewOrder={() => void onStartNewOrder()}
+          />
+          {import.meta.env.DEV && (
+            <DebugTextInput disabled={!isSessionReady || isTerminal} onSubmit={handleDebugSubmit} />
+          )}
+        </OrderSheet>
+      </div>
+
+      <div className="relative z-40 flex flex-none justify-center bg-night px-4 pt-2 pb-3 lg:col-start-1 lg:row-start-3 lg:bg-transparent lg:px-8 lg:pt-0 lg:pb-7">
+        <MicDock
+          state={asrState}
+          isSpeaking={isCustomerSpeaking}
+          isProcessing={isProcessing}
+          isAssistantSpeaking={isTtsSpeaking}
+          error={asrError}
+          disabled={micDisabled || isFinalizing}
+          isTerminal={isTerminal}
+          onToggle={toggleMic}
+        />
+      </div>
+    </div>
   );
 }
 
-function TranscriptPanel({
-  state,
-  partial,
-  finals,
-  processing,
-  error,
-}: {
-  state: string;
-  partial: string;
-  finals: string[];
-  processing: boolean;
-  error: string | null;
-}) {
-  const hasTranscript = partial.length > 0 || finals.length > 0;
+/** Ringkasan struk yang terlihat saat bottom sheet tertutup di HP. */
+function sheetPeek(phase: AssistantPhase | null, order: OrderSummary | null): OrderSheetPeek {
+  if (phase === 'submitted') {
+    return {
+      tone: 'done',
+      icon: 'check',
+      title: 'Pesanan terkirim',
+      subtitle: order?.orderNumber
+        ? `Nomor pesanan ${shortOrderNumber(order.orderNumber)}`
+        : 'Lihat struk',
+    };
+  }
+  if (phase === 'awaiting_confirmation') {
+    return {
+      tone: 'confirm',
+      icon: 'mic',
+      title: 'Sudah benar?',
+      subtitle: 'Katakan “iya, kirim”',
+    };
+  }
+  if (phase === 'cancelled') {
+    return {
+      tone: 'neutral',
+      icon: 'bag',
+      title: 'Dibatalkan',
+      subtitle: 'Ketuk untuk memulai lagi',
+    };
+  }
 
+  const itemCount = order?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
+  if (order && itemCount > 0) {
+    return {
+      tone: 'neutral',
+      icon: 'bag',
+      title: `${itemCount} item`,
+      subtitle: `Total ${formatRupiah(order.totalAmountRupiah)}`,
+    };
+  }
+  return {
+    tone: 'neutral',
+    icon: 'bag',
+    title: 'Struk masih kosong',
+    subtitle: 'Pesanan Anda muncul di sini',
+  };
+}
+
+function SpeakerIcon() {
   return (
-    <div
-      className="min-h-64 border-t border-line px-5 py-6 md:border-t-0 md:border-l md:px-6"
-      aria-live="polite"
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
     >
-      <h3 className="font-display text-lg font-medium tracking-wide text-ink">Yang kami dengar</h3>
+      <path d="M11 5L6 9H3v6h3l5 4V5z" />
+      <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+      <path d="M18.5 5.5a9 9 0 0 1 0 13" />
+    </svg>
+  );
+}
 
-      {error ? (
-        <p className="mt-5 rounded-lg bg-red-50 px-4 py-3 text-sm leading-6 text-brand">{error}</p>
-      ) : hasTranscript ? (
-        <div className="mt-4 space-y-3">
-          {finals.map((text, index) => {
-            const distanceFromLatest = finals.length - index - 1;
-            const tone =
-              distanceFromLatest === 0
-                ? 'text-ink'
-                : distanceFromLatest === 1
-                  ? 'text-ink-muted'
-                  : 'text-ink-faint';
-
-            return (
-              <p key={`${index}-${text}`} className={`text-sm leading-6 ${tone}`}>
-                {text}
-              </p>
-            );
-          })}
-
-          {partial && (
-            <p className="rounded-lg border border-listening/20 bg-listening-soft px-4 py-3 text-sm leading-6 text-listening-dark">
-              {partial}
-            </p>
-          )}
-
-          <p className="min-h-6 pt-1 text-sm text-ink-faint" aria-live="polite">
-            {processing && !partial ? 'Sedang memproses ucapan terbaru...' : '\u00a0'}
-          </p>
-        </div>
-      ) : (
-        <div className="mt-5 flex min-h-36 items-center justify-center rounded-lg border border-dashed border-line px-6 text-center text-sm leading-6 text-ink-faint">
-          {state === 'connecting'
-            ? 'Menyiapkan mikrofon...'
-            : state === 'listening'
-              ? 'Silakan sebutkan pesanan Anda.'
-              : 'Hasil ucapan dan riwayat singkat akan tampil di sini.'}
-        </div>
-      )}
-    </div>
+function SpeakerOffIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M11 5L6 9H3v6h3l5 4V5z" />
+      <path d="M22 9l-6 6" />
+      <path d="M16 9l6 6" />
+    </svg>
   );
 }

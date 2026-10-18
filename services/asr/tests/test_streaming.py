@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import sys
 import time
 import types
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -152,6 +154,111 @@ class TranscriptionWorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(websocket.messages[1]["type"], "partial")
         self.assertEqual(websocket.messages[1]["text"], "dua ayam goreng")
         self.assertIn("latency_ms", websocket.messages[1])
+
+    async def test_final_events_carry_distinct_utterance_turn_ids(self) -> None:
+        finals_sent = asyncio.Event()
+
+        class FakeWebSocket:
+            def __init__(self) -> None:
+                self.messages: list[dict[str, object]] = []
+
+            async def send_json(self, message: dict[str, object]) -> None:
+                self.messages.append(message)
+                if len([item for item in self.messages if item.get("type") == "final"]) == 2:
+                    finals_sent.set()
+
+        websocket = FakeWebSocket()
+        queue = main.LatestTranscriptionQueue()
+        await queue.submit(main.TranscriptionJob("final", np.array([0.1], dtype=np.float32), 4))
+        await queue.submit(main.TranscriptionJob("final", np.array([0.2], dtype=np.float32), 5))
+        worker = asyncio.create_task(
+            main.transcription_worker(websocket, queue, lambda _audio, _beam: "dua ayam crispy")
+        )
+        try:
+            await asyncio.wait_for(finals_sent.wait(), timeout=1)
+        finally:
+            worker.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await worker
+
+        finals = [item for item in websocket.messages if item.get("type") == "final"]
+        self.assertEqual([item["turn_id"] for item in finals], ["4", "5"])
+        self.assertEqual(finals[0]["committed"], "dua ayam crispy")
+        self.assertEqual(finals[0]["pending"], "")
+
+    async def test_stop_runs_after_the_final_then_reports_closed(self) -> None:
+        class FakeWebSocket:
+            def __init__(self) -> None:
+                self.messages: list[dict[str, object]] = []
+
+            async def send_json(self, message: dict[str, object]) -> None:
+                self.messages.append(message)
+
+        websocket = FakeWebSocket()
+        queue = main.LatestTranscriptionQueue()
+        await queue.submit(main.TranscriptionJob("final", np.array([0.1], dtype=np.float32), 2))
+        await queue.submit(main.TranscriptionJob("stop", np.array([], dtype=np.float32), 2))
+
+        # Worker harus berhenti sendiri setelah job stop, tanpa dibatalkan.
+        await asyncio.wait_for(
+            main.transcription_worker(websocket, queue, lambda _audio, _beam: "iya kirim"),
+            timeout=1,
+        )
+
+        kinds = [item["type"] for item in websocket.messages]
+        self.assertEqual(kinds, ["status", "final", "closed"])
+        self.assertEqual(websocket.messages[1]["text"], "iya kirim")
+
+
+class StopQueueTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stop_drops_pending_partials_but_keeps_the_final(self) -> None:
+        queue = main.LatestTranscriptionQueue()
+        audio = np.array([0.1], dtype=np.float32)
+        await queue.submit(main.TranscriptionJob("final", audio, 1))
+        await queue.submit(main.TranscriptionJob("partial", audio, 2))
+        await queue.submit(main.TranscriptionJob("stop", np.array([], dtype=np.float32), 2))
+
+        self.assertEqual((await queue.get()).kind, "final")
+        self.assertEqual((await queue.get()).kind, "stop")
+
+
+class StopEndpointTests(unittest.TestCase):
+    @staticmethod
+    def _messages_until_closed(ws) -> list[dict[str, object]]:
+        messages: list[dict[str, object]] = []
+        while not messages or messages[-1].get("type") != "closed":
+            messages.append(ws.receive_json())
+        return messages
+
+    def test_stop_finalizes_speech_that_never_reached_a_silence_gap(self) -> None:
+        from fastapi.testclient import TestClient
+
+        # 2 x 200 ms di atas ambang hening: lebih pendek dari interval partial,
+        # dan tidak pernah diikuti jeda hening yang memicu final.
+        speech = np.full(3200, 0.1, dtype=np.float32).tobytes()
+        with mock.patch.object(main, "transcribe_buffer", return_value="halo, kirim"):
+            with TestClient(main.app).websocket_connect("/ws/transcribe") as ws:
+                ws.send_bytes(speech)
+                ws.send_bytes(speech)
+                ws.send_text(json.dumps({"type": "stop"}))
+                messages = self._messages_until_closed(ws)
+
+        finals = [item for item in messages if item["type"] == "final"]
+        self.assertEqual([item["text"] for item in finals], ["halo, kirim"])
+        self.assertEqual(messages[-1], {"type": "closed"})
+
+    def test_stop_without_speech_closes_without_a_final(self) -> None:
+        from fastapi.testclient import TestClient
+
+        silence = np.zeros(3200, dtype=np.float32).tobytes()
+        with mock.patch.object(main, "transcribe_buffer", return_value="tidak dipakai") as transcribe:
+            with TestClient(main.app).websocket_connect("/ws/transcribe") as ws:
+                ws.send_bytes(silence)
+                ws.send_text(json.dumps({"type": "stop"}))
+                messages = self._messages_until_closed(ws)
+
+        self.assertEqual(messages, [{"type": "closed"}])
+        transcribe.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -32,6 +32,8 @@ yarn-error.log*
 
 # Testing
 coverage/
+test-results/
+playwright-report/
 
 # IDE/Editor and tooling configs (optional to keep, but usually ignored)
 .agents

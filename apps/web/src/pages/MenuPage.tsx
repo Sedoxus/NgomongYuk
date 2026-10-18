@@ -1,63 +1,44 @@
-import { menuCategories } from '../features/menu/catalog';
+import { MenuGrid } from '../features/menu/MenuGrid';
+import { useMenu } from '../features/menu/useMenu';
 
-/**
- * Menu board — layar yang dilihat pelanggan untuk memilih.
- *
- * Nomor merah pada tiap kartu adalah yang disebut lewat suara ("nomor empat"),
- * jadi harus selalu terbaca dari jarak jauh.
- */
 export function MenuPage() {
+  const { menu, isLoading, error, retry } = useMenu();
+
   return (
-    <div className="h-full overflow-y-auto bg-canvas p-4 sm:p-6">
-      <div className="mx-auto max-w-5xl space-y-7">
-        {menuCategories.map((group) => (
-          <section key={group.category}>
-            <h2 className="mb-3 border-b border-line pb-2 font-display text-lg font-medium uppercase tracking-wider text-ink-muted">
-              {group.category}
-            </h2>
+    <div className="h-full overflow-y-auto bg-canvas px-4 py-6 sm:px-6">
+      <div className="mx-auto max-w-6xl space-y-6">
+        <header className="space-y-1">
+          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand">NgomongYuk</p>
+          <h1 className="font-display text-3xl font-medium uppercase tracking-wide text-ink">
+            Menu
+          </h1>
+          <p className="text-sm text-ink-muted">
+            Sebutkan nama atau nomor menu saat memesan lewat suara.
+          </p>
+        </header>
 
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-              {group.items.map((item) => (
-                <article
-                  key={item.id}
-                  className="group relative flex flex-col overflow-hidden rounded-xl border border-line bg-surface transition hover:border-brand/40"
-                >
-                  <span className="absolute left-2 top-2 z-10 rounded bg-brand px-2 py-0.5 text-xs font-bold text-white shadow-sm">
-                    No. {item.id}
-                  </span>
-
-                  <div className="flex h-32 items-center justify-center overflow-hidden bg-canvas">
-                    {item.img ? (
-                      <img
-                        src={item.img}
-                        alt=""
-                        loading="lazy"
-                        className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                      />
-                    ) : (
-                      // Foto belum ada: huruf awal lebih baik daripada kotak kosong.
-                      <span aria-hidden="true" className="font-display text-4xl text-ink-faint">
-                        {item.name.charAt(0)}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex flex-1 flex-col justify-between gap-1.5 p-3">
-                    <p className="text-sm font-bold leading-snug text-ink">{item.name}</p>
-                    {item.stockWarning && (
-                      <span className="w-fit rounded border border-amber/40 bg-amber/15 px-2 py-0.5 text-[11px] font-bold text-[#8a6100]">
-                        {item.stockWarning}
-                      </span>
-                    )}
-                    <p className="font-display text-base font-medium text-brand">
-                      Rp {item.price.toLocaleString('id-ID')}
-                    </p>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </section>
-        ))}
+        {isLoading ? (
+          <p role="status" className="rounded-xl border border-line bg-surface p-6 text-ink-muted">
+            Memuat menu...
+          </p>
+        ) : error ? (
+          <div role="alert" className="rounded-xl border border-line bg-surface p-6">
+            <p className="text-ink">{error}</p>
+            <button
+              type="button"
+              onClick={retry}
+              className="mt-4 rounded-md bg-brand px-4 py-2 font-semibold text-white hover:bg-brand-dark"
+            >
+              Coba lagi
+            </button>
+          </div>
+        ) : menu && menu.items.length > 0 ? (
+          <MenuGrid categories={menu.categories} items={menu.items} />
+        ) : (
+          <p className="rounded-xl border border-line bg-surface p-6 text-ink-muted">
+            Menu belum tersedia.
+          </p>
+        )}
       </div>
     </div>
   );

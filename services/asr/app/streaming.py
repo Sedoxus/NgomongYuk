@@ -45,7 +45,9 @@ class AudioAccumulator:
         self.total_samples = 0
 
 
-JobKind = Literal["partial", "final"]
+#: "stop" adalah penanda dari klien yang menekan tombol berhenti: diproses
+#: setelah semua job sebelumnya, lalu worker berhenti.
+JobKind = Literal["partial", "final", "stop"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +79,11 @@ class LatestTranscriptionQueue:
                         pending.kind == "partial"
                         and pending.utterance_id == job.utterance_id
                     )
+                )
+            elif job.kind == "stop":
+                # Partial yang belum jalan tidak berguna lagi setelah klien berhenti.
+                self._jobs = deque(
+                    pending for pending in self._jobs if pending.kind != "partial"
                 )
             else:
                 if self.is_obsolete(job):

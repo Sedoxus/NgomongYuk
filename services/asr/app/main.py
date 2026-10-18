@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import os
 from collections.abc import Callable
@@ -76,6 +77,19 @@ SILENCE_THRESHOLD = 0.01
 SILENCE_DURATION_SEC = 0.7
 #: Segmen dengan no_speech_prob di atas ini dibuang sebelum dipakai.
 NO_SPEECH_THRESHOLD = float(os.getenv("ASR_NO_SPEECH_THRESHOLD", "0.5"))
+#: Batas tunggu server memproses ucapan terakhir setelah klien menekan berhenti.
+#: Final di CPU bisa 2–4 detik, ditambah antrean partial yang sedang berjalan.
+#: Harus lebih pendek dari batas tunggu browser supaya server selesai lebih dulu.
+STOP_FLUSH_TIMEOUT_SEC = 8.0
+
+
+def is_stop_message(text: str) -> bool:
+    """True untuk pesan kontrol {"type": "stop"} dari klien."""
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        return False
+    return isinstance(payload, dict) and payload.get("type") == "stop"
 
 
 def should_enqueue_transcription(total_samples: int, has_speech: bool) -> bool:
@@ -118,6 +132,11 @@ async def transcription_worker(
     stabilizer = TranscriptStabilizer()
     while True:
         job = await jobs.get()
+        if job.kind == "stop":
+            # Semua job sebelum ini sudah diproses, termasuk final dari ucapan
+            # terakhir. Beri tahu klien bahwa koneksi boleh ditutup.
+            await websocket.send_json({"type": "closed"})
+            return
         if jobs.is_obsolete(job):
             continue
 
@@ -172,6 +191,7 @@ async def transcription_worker(
                 "committed": committed,
                 "pending": pending,
                 "latency_ms": latency_ms,
+                "turn_id": str(job.utterance_id),
             }
         )
 
@@ -200,8 +220,14 @@ async def ws_transcribe(websocket: WebSocket) -> None:
 
     try:
         while True:
-            data = await websocket.receive_bytes()
-            chunk = np.frombuffer(data, dtype=np.float32)
+            message = await websocket.receive()
+            if message["type"] == "websocket.disconnect":
+                raise WebSocketDisconnect(message.get("code", 1000))
+            if message.get("text") is not None:
+                if is_stop_message(message["text"]):
+                    break
+                continue
+            chunk = np.frombuffer(message.get("bytes") or b"", dtype=np.float32)
             if chunk.size == 0:
                 continue
 
@@ -246,6 +272,17 @@ async def ws_transcribe(websocket: WebSocket) -> None:
                     )
                 )
                 samples_since_partial = 0
+
+        # Klien menekan tombol berhenti. Audio yang sudah masuk tetap diproses
+        # walau belum ada jeda hening; audio sesudahnya tidak diterima lagi.
+        if should_enqueue_transcription(buffer.total_samples, has_speech):
+            await jobs.submit(TranscriptionJob("final", buffer.snapshot(), utterance_id))
+        await jobs.submit(
+            TranscriptionJob("stop", np.array([], dtype=np.float32), utterance_id)
+        )
+        await asyncio.wait({worker}, timeout=STOP_FLUSH_TIMEOUT_SEC)
+        with contextlib.suppress(RuntimeError, WebSocketDisconnect):
+            await websocket.close()
     except WebSocketDisconnect:
         pass
     finally:

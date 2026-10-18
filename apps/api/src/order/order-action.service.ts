@@ -196,11 +196,11 @@ export class OrderActionService {
             throw new BadRequestException('One or more menu items are unavailable');
           }
 
-          const order = await tx.order.upsert({
-            where: { sessionId: context.sessionId },
-            update: {},
-            create: { sessionId: context.sessionId },
-          });
+          // findUnique lalu create, bukan upsert: upsert memakan 3 query walau
+          // order sudah ada, dan itu terasa di jalur Mumbai (~200 ms per query).
+          const order =
+            (await tx.order.findUnique({ where: { sessionId: context.sessionId } })) ??
+            (await tx.order.create({ data: { sessionId: context.sessionId } }));
 
           if (order.status !== 'draft') {
             throw new ConflictException('Only draft orders can be modified');
@@ -233,21 +233,23 @@ export class OrderActionService {
             existingItems.map((item) => [`${item.menuItemId}::${item.modifierNotes ?? ''}`, item]),
           );
 
+          // Total dihitung dari baris yang sudah dibaca di atas plus perubahan di
+          // sini, jadi tidak perlu membaca ulang semua baris setelah ditulis.
+          const lineTotals = new Map(existingItems.map((item) => [item.id, item.lineTotalRupiah]));
           for (const [key, merged] of mergedItems) {
             const menuItem = menuItemsById.get(merged.menuItemId)!;
             const unitPrice = menuItem.priceRupiah;
             const existing = existingItemByKey.get(key);
             if (existing) {
               const nextQuantity = existing.quantity + merged.quantity;
+              const lineTotalRupiah = existing.unitPriceRupiah * BigInt(nextQuantity);
               await tx.orderItem.update({
                 where: { id: existing.id },
-                data: {
-                  quantity: nextQuantity,
-                  lineTotalRupiah: existing.unitPriceRupiah * BigInt(nextQuantity),
-                },
+                data: { quantity: nextQuantity, lineTotalRupiah },
               });
+              lineTotals.set(existing.id, lineTotalRupiah);
             } else {
-              await tx.orderItem.create({
+              const created = await tx.orderItem.create({
                 data: {
                   orderId: order.id,
                   menuItemId: merged.menuItemId,
@@ -258,14 +260,12 @@ export class OrderActionService {
                   lineTotalRupiah: unitPrice * BigInt(merged.quantity),
                 },
               });
+              lineTotals.set(created.id, created.lineTotalRupiah);
             }
           }
           //update order + version
-          const itemAfterUpdate = await tx.orderItem.findMany({
-            where: { orderId: order.id },
-          });
-          const totalAmountRupiah = itemAfterUpdate.reduce(
-            (sum, item) => sum + item.lineTotalRupiah,
+          const totalAmountRupiah = [...lineTotals.values()].reduce(
+            (sum, lineTotal) => sum + lineTotal,
             0n, //bigint value
           );
           const updatedOrder = await tx.order.update({

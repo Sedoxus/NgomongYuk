@@ -1,0 +1,359 @@
+/*
+ * Landing page bergaya papan petunjuk drive-thru: tiang pesan, peta lajur,
+ * dan rel tiket dapur. Warna & font berasal dari token di index.css.
+ */
+
+.signage {
+  font-family: var(--font-signage);
+  font-stretch: 125%;
+}
+
+.landing[data-paused='true'] *,
+.landing[data-paused='true'] *::before,
+.landing[data-paused='true'] *::after {
+  animation-play-state: paused !important;
+}
+
+/* ---------- tiang pesan (hero) ---------- */
+.order-post {
+  position: relative;
+  width: 300px;
+  max-width: 100%;
+  padding: 18px 16px 20px;
+  border-radius: 44px 44px 18px 18px;
+  background: linear-gradient(180deg, #2c2a30 0%, #1a191c 100%);
+  box-shadow:
+    inset 0 2px 0 rgb(255 255 255 / 8%),
+    0 40px 70px -20px rgb(60 0 12 / 55%);
+}
+.order-post-grille {
+  height: 44px;
+  margin: 4px 34px 14px;
+  border-radius: 999px;
+  background:
+    radial-gradient(circle, #3f3d44 1.6px, transparent 2px) 0 0 / 9px 9px,
+    #151417;
+}
+.order-post-mic {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin: 16px auto 0;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--color-brand);
+  box-shadow:
+    inset 0 -4px 0 rgb(0 0 0 / 25%),
+    0 0 0 6px #151417;
+  transition:
+    background 0.3s,
+    color 0.3s,
+    box-shadow 0.3s;
+}
+.order-post-mic[data-active='true'] {
+  color: var(--color-voice);
+  background: var(--color-voice-deep);
+  box-shadow:
+    0 0 0 3px var(--color-voice),
+    0 0 0 9px #151417;
+}
+.order-post-stand {
+  width: 120px;
+  height: 110px;
+  margin: 0 auto;
+  background: linear-gradient(90deg, #1a191c, #2c2a30 50%, #1a191c);
+}
+.order-post-stamp {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 2px solid currentColor;
+  border-radius: 4px;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--color-done-glow);
+  transform: rotate(-6deg);
+  animation: order-post-stamp 0.45s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+
+/* ---------- peta lajur ---------- */
+.lane {
+  position: relative;
+  padding-left: 76px;
+}
+.lane-road {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 56px;
+  border-radius: 12px;
+  background: var(--color-asphalt-raised);
+}
+.lane-road::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  bottom: 14px;
+  width: 4px;
+  margin-left: -2px;
+  background: repeating-linear-gradient(to bottom, var(--color-lane) 0 18px, transparent 18px 34px);
+  opacity: 0.8;
+}
+.lane-car {
+  position: absolute;
+  left: 28px;
+  top: 0;
+  width: 34px;
+  height: 58px;
+  margin-left: -17px;
+  animation: lane-drive-down 12s cubic-bezier(0.45, 0, 0.3, 1) infinite;
+}
+.lane-car-body {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  background: var(--color-brand);
+  box-shadow: 0 6px 14px rgb(0 0 0 / 40%);
+}
+.lane-car-roof {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 26px;
+  height: 18px;
+  border-radius: 5px;
+  background: #c70026;
+}
+.lane-car-glass {
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  top: 10px;
+  height: 12px;
+  border-radius: 4px;
+  background: #2b2a30;
+}
+/* Pos menyala saat mobil berhenti di depannya (selaras dengan lane-drive-*). */
+.lane-station-badge {
+  animation: lane-station 12s ease-in-out infinite;
+}
+.lane-station:nth-child(2) .lane-station-badge {
+  animation-delay: 3s;
+}
+.lane-station:nth-child(3) .lane-station-badge {
+  animation-delay: 6s;
+}
+.lane-station:nth-child(4) .lane-station-badge {
+  animation-delay: 9s;
+}
+
+@media (min-width: 768px) {
+  .lane {
+    padding-left: 0;
+    padding-top: 96px;
+  }
+  .lane-road {
+    right: 0;
+    bottom: auto;
+    width: auto;
+    height: 56px;
+  }
+  .lane-road::after {
+    left: 14px;
+    right: 14px;
+    top: 50%;
+    bottom: auto;
+    width: auto;
+    height: 4px;
+    margin: -2px 0 0;
+    background: repeating-linear-gradient(
+      to right,
+      var(--color-lane) 0 24px,
+      transparent 24px 46px
+    );
+  }
+  .lane-car {
+    left: 12.5%;
+    top: 11px;
+    width: 58px;
+    height: 34px;
+    margin-left: -29px;
+    animation-name: lane-drive-across;
+  }
+  .lane-car-roof {
+    left: 14px;
+    right: 26px;
+    top: 6px;
+    bottom: 6px;
+    height: auto;
+  }
+  .lane-car-glass {
+    left: auto;
+    right: 10px;
+    top: 5px;
+    bottom: 5px;
+    width: 12px;
+    height: auto;
+  }
+}
+
+/* ---------- rel tiket dapur ---------- */
+.ticket-rail {
+  position: relative;
+  padding-top: 26px;
+}
+.ticket-rail::before {
+  content: '';
+  position: absolute;
+  left: -8px;
+  right: -8px;
+  top: 8px;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #d9d7dc, #a9a6ad);
+  box-shadow: 0 2px 4px rgb(0 0 0 / 20%);
+}
+.kitchen-ticket {
+  position: relative;
+  background: #fffdf8;
+  box-shadow: 0 10px 18px -10px rgb(18 17 19 / 35%);
+}
+.kitchen-ticket::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -14px;
+  width: 30px;
+  height: 18px;
+  margin-left: -15px;
+  border-radius: 3px;
+  background: #bcb9c0;
+}
+.kitchen-ticket::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -7px;
+  height: 7px;
+  background: radial-gradient(circle at 5px 7px, transparent 4px, #fffdf8 4.5px) 0 0 / 10px 7px
+    repeat-x;
+}
+
+/* ---------- tanya jawab ---------- */
+.faq-item summary {
+  list-style: none;
+}
+.faq-item summary::-webkit-details-marker {
+  display: none;
+}
+.faq-item .faq-icon {
+  transition: transform 0.25s;
+}
+.faq-item[open] .faq-icon {
+  transform: rotate(45deg);
+}
+
+@keyframes order-post-stamp {
+  from {
+    opacity: 0;
+    transform: rotate(-6deg) scale(2);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(-6deg) scale(1);
+  }
+}
+@keyframes lane-drive-across {
+  0%,
+  12% {
+    left: 12.5%;
+    opacity: 1;
+  }
+  25%,
+  37% {
+    left: 37.5%;
+  }
+  50%,
+  62% {
+    left: 62.5%;
+  }
+  75%,
+  92% {
+    left: 87.5%;
+    opacity: 1;
+  }
+  97% {
+    left: 87.5%;
+    opacity: 0;
+  }
+  98% {
+    left: 12.5%;
+    opacity: 0;
+  }
+  100% {
+    left: 12.5%;
+    opacity: 1;
+  }
+}
+@keyframes lane-drive-down {
+  0%,
+  12% {
+    top: 0%;
+    opacity: 1;
+  }
+  25%,
+  37% {
+    top: 28%;
+  }
+  50%,
+  62% {
+    top: 56%;
+  }
+  75%,
+  92% {
+    top: 82%;
+    opacity: 1;
+  }
+  97% {
+    top: 82%;
+    opacity: 0;
+  }
+  98% {
+    top: 0%;
+    opacity: 0;
+  }
+  100% {
+    top: 0%;
+    opacity: 1;
+  }
+}
+@keyframes lane-station {
+  0%,
+  13% {
+    color: #fff;
+    background: var(--color-brand);
+    border-color: var(--color-brand);
+    transform: scale(1.06);
+  }
+  20%,
+  100% {
+    color: var(--color-lane);
+    background: var(--color-asphalt-raised);
+    border-color: var(--color-asphalt-edge);
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .order-post-mic,
+  .order-post-stamp,
+  .lane-car,
+  .lane-station-badge,
+  .faq-item .faq-icon {
+    animation: none !important;
+    transition: none !important;
+  }
+}

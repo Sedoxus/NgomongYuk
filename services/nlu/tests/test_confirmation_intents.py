@@ -8,7 +8,10 @@ from nlu.menu import load_menu
 from nlu.rules import RuleParser
 
 
-@pytest.mark.parametrize("text", ["iya", "iya, kirim"])
+@pytest.mark.parametrize(
+    "text",
+    ["iya", "iya, kirim", "Ya, kirim.", "Ia,kirim", "ya kirim", "iya kirim dong", "oke kirim aja"],
+)
 def test_standalone_affirmative_is_confirm_order(text: str) -> None:
     prediction = RuleParser(load_menu()).parse(text)
 

@@ -1,0 +1,699 @@
+/*
+ * Maskot asisten NgomongYuk: bentuk CSS dengan cahaya & bayangan agar terasa 3D.
+ * Mode dipilih lewat [data-mode] — lihat deriveBotMode() di botMode.ts.
+ */
+
+/* Ukuran dasar 320x380; diskalakan sesuai ruang layar. */
+.bot-box {
+  position: relative;
+  flex: none;
+  width: 320px;
+  height: 380px;
+  transform: scale(0.58);
+  margin: -78px -67px -82px;
+}
+
+@media (max-width: 1023px) and (max-height: 700px) {
+  .bot-box {
+    transform: scale(0.46);
+    margin: -103px -86px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .bot-box {
+    transform: none;
+    margin: 0;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 860px) {
+  .bot-box {
+    transform: scale(0.78);
+    margin: -42px -35px;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 760px) {
+  .bot-box {
+    transform: scale(0.6);
+    margin: -76px -64px;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 640px) {
+  .bot-box {
+    transform: scale(0.5);
+    margin: -95px -80px;
+  }
+}
+
+/* Ukuran tetap untuk layar mini, mis. tiang pesan di landing page. */
+.bot-box.bot-box--compact {
+  transform: scale(0.4);
+  margin: -114px -96px;
+}
+
+.bot {
+  --glow: #ffe2d6;
+  --soft: rgb(255 226 214 / 20%);
+  position: absolute;
+  inset: 0;
+}
+.bot[data-mode='listening'] {
+  --glow: #6cc0ff;
+  --soft: rgb(108 192 255 / 30%);
+}
+.bot[data-mode='thinking'] {
+  --glow: #ffb300;
+  --soft: rgb(255 179 0 / 26%);
+}
+.bot[data-mode='speaking'] {
+  --glow: #ff4d63;
+  --soft: rgb(255 77 99 / 30%);
+}
+.bot[data-mode='happy'] {
+  --glow: #5be49b;
+  --soft: rgb(91 228 155 / 28%);
+}
+.bot[data-mode='confused'] {
+  --glow: #ffcf66;
+  --soft: rgb(255 207 102 / 24%);
+}
+.bot[data-mode='error'] {
+  --glow: #9a9095;
+  --soft: rgb(154 144 149 / 16%);
+}
+
+/* ---------- panggung ---------- */
+.bot-halo {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: 340px;
+  height: 340px;
+  margin: -170px 0 0 -170px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--soft) 0%, transparent 62%);
+}
+.bot-ring {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  width: 260px;
+  height: 260px;
+  margin: -130px 0 0 -130px;
+  border: 2px solid var(--glow);
+  border-radius: 50%;
+  opacity: 0;
+}
+.bot[data-mode='listening'] .bot-ring {
+  animation: bot-ring 2s ease-out infinite;
+}
+.bot[data-mode='listening'] .bot-ring + .bot-ring {
+  animation-delay: 1s;
+}
+.bot-pedestal {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 270px;
+  height: 60px;
+  margin-left: -135px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 35%, #2e2934 0%, #1a171d 60%, #121014 100%);
+  box-shadow:
+    0 0 0 1px #3a3440,
+    0 0 50px var(--soft),
+    inset 0 3px 0 rgb(255 255 255 / 7%);
+}
+.bot-pedestal::before {
+  content: '';
+  position: absolute;
+  inset: 10px 24px;
+  border: 2px solid var(--glow);
+  border-radius: 50%;
+  opacity: 0.55;
+}
+.bot-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  width: 150px;
+  height: 22px;
+  margin-left: -75px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgb(0 0 0 / 70%) 0%, transparent 70%);
+  animation: bot-shadow 3.6s ease-in-out infinite;
+}
+
+/* ---------- badan ---------- */
+.bot-float {
+  position: absolute;
+  left: 50%;
+  top: 8px;
+  width: 240px;
+  margin-left: -120px;
+  animation: bot-float 3.6s ease-in-out infinite;
+}
+.bot-enter {
+  transform-origin: 50% 100%;
+}
+.bot-tilt {
+  position: relative;
+  transform-origin: 50% 85%;
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.bot-antenna {
+  position: relative;
+  height: 36px;
+}
+.bot-antenna::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 6px;
+  height: 26px;
+  margin-left: -3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #9a908b, #e6dfda 45%, #7d7470);
+}
+.bot-tip {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 20px;
+  height: 20px;
+  margin-left: -10px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff 0%, var(--glow) 45%, #5a1020 120%);
+  box-shadow: 0 0 18px var(--glow);
+}
+.bot-question {
+  position: absolute;
+  right: 4px;
+  top: -4px;
+  font-family: var(--font-display);
+  font-size: 36px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--glow);
+  text-shadow: 0 0 12px var(--glow);
+  opacity: 0;
+  transform: translateY(6px) scale(0.6);
+  transition:
+    opacity 0.3s,
+    transform 0.3s;
+}
+.bot-head {
+  position: relative;
+  width: 220px;
+  height: 172px;
+  margin: 0 auto;
+  border-radius: 48% 48% 44% 44% / 54% 54% 46% 46%;
+  background: radial-gradient(
+    120% 100% at 30% 18%,
+    #fff 0%,
+    #f4efeb 28%,
+    #dcd4cf 60%,
+    #a2978f 100%
+  );
+  box-shadow:
+    inset -14px -18px 30px rgb(70 45 45 / 35%),
+    inset 8px 10px 22px rgb(255 255 255 / 90%),
+    0 26px 50px rgb(0 0 0 / 55%);
+}
+.bot-cap {
+  position: absolute;
+  left: 50%;
+  top: 10px;
+  width: 72px;
+  height: 12px;
+  margin-left: -36px;
+  border-radius: 8px;
+  background: var(--color-brand);
+  box-shadow:
+    inset 0 -3px 0 rgb(0 0 0 / 25%),
+    inset 0 2px 0 rgb(255 255 255 / 35%);
+}
+.bot-ear,
+.bot-arm {
+  position: absolute;
+  z-index: -1;
+  background: radial-gradient(circle at 35% 25%, #ff6b80 0%, var(--color-brand) 45%, #8a0019 100%);
+  box-shadow: inset -3px -4px 6px rgb(0 0 0 / 30%);
+}
+.bot-ear {
+  top: 62px;
+  width: 30px;
+  height: 56px;
+  border-radius: 15px;
+  transition: box-shadow 0.4s;
+}
+.bot-ear--left {
+  left: -17px;
+}
+.bot-ear--right {
+  right: -17px;
+}
+.bot-visor {
+  position: absolute;
+  inset: 40px 22px 26px;
+  overflow: hidden;
+  border-radius: 48px;
+  background: radial-gradient(120% 90% at 50% 15%, #2f2935 0%, #161319 58%, #0b090d 100%);
+  box-shadow:
+    inset 0 6px 16px rgb(0 0 0 / 85%),
+    inset 0 -1px 0 rgb(255 255 255 / 12%),
+    0 2px 0 rgb(255 255 255 / 75%);
+}
+.bot-glare {
+  position: absolute;
+  top: 8px;
+  left: 20px;
+  width: 64px;
+  height: 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 13%);
+  transform: rotate(-8deg);
+}
+.bot-eyes {
+  position: absolute;
+  inset: 24px 0 auto;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 40px;
+  transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.bot-eye {
+  width: 26px;
+  height: 34px;
+  border-radius: 14px;
+  background: var(--glow);
+  box-shadow:
+    0 0 14px var(--glow),
+    0 0 30px var(--soft);
+  animation: bot-blink 4.2s infinite;
+  transition:
+    height 0.3s,
+    width 0.3s,
+    border-radius 0.3s;
+}
+.bot-mouth {
+  position: absolute;
+  inset: auto 0 14px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.bot-mouth i {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--glow);
+  box-shadow: 0 0 8px var(--glow);
+  opacity: 0.85;
+}
+.bot-smile {
+  display: none;
+  width: 44px;
+  height: 20px;
+  border: 5px solid var(--glow);
+  border-top: 0;
+  border-radius: 0 0 26px 26px;
+  filter: drop-shadow(0 0 6px var(--glow));
+}
+.bot-neck {
+  width: 64px;
+  height: 12px;
+  margin: -2px auto 0;
+  border-radius: 0 0 12px 12px;
+  background: linear-gradient(90deg, #5b5450, #9a908b 45%, #4e4744);
+}
+.bot-body {
+  position: relative;
+  width: 152px;
+  height: 86px;
+  margin: 0 auto;
+  border-radius: 62px 62px 46px 46px;
+  background: radial-gradient(
+    120% 100% at 30% 12%,
+    #fff 0%,
+    #eee8e4 32%,
+    #cbc2bd 68%,
+    #958a84 100%
+  );
+  box-shadow:
+    inset -10px -12px 22px rgb(70 45 45 / 35%),
+    inset 6px 8px 16px rgb(255 255 255 / 90%),
+    0 18px 34px rgb(0 0 0 / 50%);
+}
+.bot-core {
+  position: absolute;
+  left: 50%;
+  top: 22px;
+  width: 36px;
+  height: 36px;
+  margin-left: -18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff 0%, var(--glow) 42%, #3a1018 110%);
+  box-shadow:
+    0 0 18px var(--glow),
+    inset 0 0 0 4px rgb(0 0 0 / 18%);
+}
+.bot-arm {
+  top: 12px;
+  width: 30px;
+  height: 58px;
+  border-radius: 16px;
+  transform-origin: 50% 8px;
+  transition: transform 0.5s;
+}
+.bot-arm--left {
+  left: -20px;
+  transform: rotate(14deg);
+}
+.bot-arm--right {
+  right: -20px;
+  transform: rotate(-14deg);
+}
+
+/* ---------- intro: meluncur dari kanan atas, mendarat, lalu menyapa ---------- */
+.bot[data-mode='enter'] .bot-enter {
+  animation: bot-enter 1.4s cubic-bezier(0.25, 0.7, 0.25, 1) both;
+}
+.bot[data-mode='enter'] .bot-shadow {
+  animation: bot-shadow-in 1.4s ease-out both;
+}
+.bot[data-mode='enter'] .bot-pedestal::before {
+  animation: bot-pedestal-flash 1.4s ease-out both;
+}
+.bot[data-mode='enter'] .bot-tip {
+  animation: bot-tip 0.7s ease-in-out infinite alternate;
+}
+
+/* ---------- mode ---------- */
+.bot[data-mode='listening'] .bot-tilt {
+  transform: rotate(-7deg);
+}
+.bot[data-mode='listening'] .bot-eye {
+  width: 28px;
+  height: 40px;
+}
+.bot[data-mode='listening'] .bot-ear {
+  box-shadow:
+    inset -3px -4px 6px rgb(0 0 0 / 30%),
+    0 0 22px var(--glow);
+}
+.bot:is([data-mode='listening'], [data-mode='error']) .bot-mouth i {
+  opacity: 0.35;
+}
+
+.bot[data-mode='thinking'] .bot-tilt {
+  transform: rotate(5deg);
+}
+.bot[data-mode='thinking'] .bot-eyes {
+  transform: translate(16px, -6px);
+}
+.bot[data-mode='thinking'] .bot-eye {
+  height: 24px;
+  animation: none;
+}
+.bot[data-mode='thinking'] .bot-mouth i {
+  animation: bot-think 1.2s ease-in-out infinite;
+}
+.bot[data-mode='thinking'] .bot-mouth i:nth-child(2) {
+  animation-delay: 0.12s;
+}
+.bot[data-mode='thinking'] .bot-mouth i:nth-child(3) {
+  animation-delay: 0.24s;
+}
+.bot[data-mode='thinking'] .bot-mouth i:nth-child(4) {
+  animation-delay: 0.36s;
+}
+.bot[data-mode='thinking'] .bot-mouth i:nth-child(5) {
+  animation-delay: 0.48s;
+}
+.bot:is([data-mode='thinking'], [data-mode='speaking']) .bot-tip {
+  animation: bot-tip 0.7s ease-in-out infinite alternate;
+}
+
+.bot[data-mode='speaking'] .bot-mouth i {
+  animation: bot-talk 0.42s ease-in-out infinite alternate;
+}
+.bot[data-mode='speaking'] .bot-mouth i:nth-child(2) {
+  animation-delay: -0.15s;
+}
+.bot[data-mode='speaking'] .bot-mouth i:nth-child(3) {
+  animation-delay: -0.3s;
+}
+.bot[data-mode='speaking'] .bot-mouth i:nth-child(4) {
+  animation-delay: -0.08s;
+}
+.bot[data-mode='speaking'] .bot-mouth i:nth-child(5) {
+  animation-delay: -0.24s;
+}
+.bot[data-mode='speaking'] .bot-core {
+  animation: bot-tip 0.5s ease-in-out infinite alternate;
+}
+.bot[data-mode='speaking'] .bot-arm--left {
+  animation: bot-gesture 1.4s ease-in-out infinite alternate;
+}
+
+.bot[data-mode='confused'] .bot-tilt {
+  transform: rotate(9deg);
+}
+.bot[data-mode='confused'] .bot-question {
+  opacity: 1;
+  transform: none;
+  animation: bot-question 1.6s ease-in-out infinite;
+}
+.bot[data-mode='confused'] .bot-eye:first-child {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+.bot[data-mode='confused'] .bot-eye:last-child {
+  width: 24px;
+  height: 8px;
+  border-radius: 4px;
+  animation: none;
+}
+
+.bot[data-mode='error'] .bot-float {
+  animation: none;
+}
+.bot[data-mode='error'] .bot-tilt {
+  transform: rotate(-5deg) translateY(8px);
+}
+.bot[data-mode='error'] .bot-eye {
+  height: 6px;
+  border-radius: 3px;
+  animation: none;
+}
+.bot[data-mode='error'] .bot-tip {
+  animation: bot-error 1.2s steps(2) infinite;
+}
+
+.bot:is([data-mode='happy'], [data-mode='hello']) .bot-tilt {
+  animation: bot-hop 0.9s ease-in-out infinite;
+}
+.bot:is([data-mode='happy'], [data-mode='hello']) .bot-eye {
+  width: 32px;
+  height: 18px;
+  border: 6px solid var(--glow);
+  border-bottom: 0;
+  border-radius: 20px 20px 0 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 0 6px var(--glow));
+  animation: none;
+}
+.bot:is([data-mode='happy'], [data-mode='hello']) .bot-mouth i {
+  display: none;
+}
+.bot:is([data-mode='happy'], [data-mode='hello']) .bot-smile {
+  display: block;
+}
+.bot:is([data-mode='happy'], [data-mode='hello']) .bot-arm--right {
+  animation: bot-wave 0.45s ease-in-out infinite alternate;
+}
+
+/* ---------- keyframes ---------- */
+@keyframes bot-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-14px);
+  }
+}
+@keyframes bot-shadow {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(0.8);
+    opacity: 0.7;
+  }
+}
+@keyframes bot-ring {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+@keyframes bot-blink {
+  0%,
+  91%,
+  100% {
+    transform: scaleY(1);
+  }
+  94% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes bot-tip {
+  from {
+    transform: scale(0.85);
+    box-shadow: 0 0 8px var(--glow);
+  }
+  to {
+    transform: scale(1.15);
+    box-shadow: 0 0 26px var(--glow);
+  }
+}
+@keyframes bot-error {
+  50% {
+    background: #ff4d63;
+    box-shadow: 0 0 14px #ff4d63;
+  }
+}
+@keyframes bot-talk {
+  from {
+    height: 4px;
+  }
+  to {
+    height: 22px;
+  }
+}
+@keyframes bot-think {
+  0%,
+  70%,
+  100% {
+    opacity: 0.25;
+  }
+  35% {
+    opacity: 1;
+  }
+}
+@keyframes bot-gesture {
+  from {
+    transform: rotate(14deg);
+  }
+  to {
+    transform: rotate(38deg);
+  }
+}
+@keyframes bot-wave {
+  from {
+    transform: rotate(-110deg);
+  }
+  to {
+    transform: rotate(-150deg);
+  }
+}
+@keyframes bot-hop {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0);
+  }
+  30% {
+    transform: translateY(-10px) rotate(-3deg);
+  }
+  60% {
+    transform: translateY(0) rotate(3deg);
+  }
+}
+@keyframes bot-question {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0);
+  }
+  50% {
+    transform: translateY(-6px) rotate(8deg);
+  }
+}
+@keyframes bot-enter {
+  0% {
+    transform: translate(230px, -380px) rotate(24deg) scale(0.55);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  58% {
+    transform: translate(-24px, -36px) rotate(-10deg) scale(1);
+  }
+  76% {
+    transform: translate(0, 4px) scale(1.08, 0.9);
+  }
+  88% {
+    transform: translate(0, -10px) scale(0.97, 1.04);
+  }
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes bot-shadow-in {
+  0%,
+  40% {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+  76% {
+    transform: scale(1.15);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes bot-pedestal-flash {
+  0%,
+  70% {
+    opacity: 0.15;
+    transform: scale(0.9);
+  }
+  80% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+  100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot,
+  .bot * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

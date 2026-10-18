@@ -23,8 +23,12 @@ export class PrismaService
   private readonly logger = new Logger(PrismaService.name);
 
   constructor(config: ConfigService<Env, true>) {
+    // Pool bawaan pg membuang koneksi yang idle 10 detik. Kios yang sepi lalu
+    // harus membuka ulang koneksi TLS ke database di giliran pertama (~0,7 detik).
     const adapter = new PrismaPg({
       connectionString: config.get('DATABASE_URL', { infer: true }),
+      idleTimeoutMillis: 5 * 60_000,
+      keepAlive: true,
     });
     super({
       adapter,

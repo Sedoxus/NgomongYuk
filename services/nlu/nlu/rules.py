@@ -45,6 +45,7 @@ REF_PHRASES: dict[str, str] = {
 }
 
 VARIANT_KEYWORDS: tuple[str, ...] = (
+    "manis",
     "pedas",
     "pedes",
     "original",
@@ -67,9 +68,31 @@ VARIANT_KEYWORDS: tuple[str, ...] = (
     "spicy",
 )
 
+#: Jawaban afirmatif lisan, termasuk salah dengar ASR yang khas ("ia" untuk "iya").
+AFFIRMATIVE_WORDS: frozenset[str] = frozenset(
+    {"iya", "ya", "ia", "yaa", "iyaa", "yes", "oke", "ok", "betul", "benar", "bener", "sip"}
+)
+#: Kata yang boleh menyertai jawaban afirmatif saat pelanggan minta dikirim.
+SEND_WORDS: frozenset[str] = frozenset(
+    {"kirim", "kirimin", "kirimkan", "sekarang", "aja", "saja", "dong", "lanjut", "proses", "bayar"}
+)
+
+
+def _is_confirmation(words: list[str]) -> bool:
+    """'iya', 'ya, kirim', 'Ia,kirim', 'iya kirim dong' -> True.
+
+    Kata lain di luar daftar membatalkan konfirmasi, supaya 'iya tapi ubah ...'
+    tetap diperlakukan sebagai perintah ubah, bukan konfirmasi.
+    """
+    if not words or words[0] not in AFFIRMATIVE_WORDS:
+        return False
+    rest = words[1:]
+    return len(rest) <= 3 and all(word in SEND_WORDS for word in rest)
+
+
 #: Kata kunci penentu intent. Urutan penting: yang lebih spesifik lebih dulu.
 INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("cancel_order", ("batalin semua", "batal semua", "hapus semua", "nggak jadi semua", "ulang dari awal", "reset")),
+    ("cancel_order", ("batalin semua", "batal semua", "batal pesanan", "batalin pesanan", "batalkan pesanan", "batalin pesanannya", "batalkan pesanannya", "hapus semua", "nggak jadi semua", "ulang dari awal", "reset")),
     ("repeat", ("bisa diulang", "tolong ulangi", "ulangi", "nggak kedengeran", "kurang jelas", "apa tadi")),
     (
         "order_summary",
@@ -84,7 +107,7 @@ INTENT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     ("confirm_order", ("itu aja", "itu saja", "cukup", "udah itu", "sudah itu", "ya benar", "iya betul", "oke lanjut", "lanjut bayar", "fix", "that's all", "thats all")),
-    ("recommendation", ("rekomendasi", "enaknya", "paling laris", "andalan", "saran", "yang murah", "yang seger")),
+    ("recommendation", ("rekomendasi", "enaknya", "paling laris", "andalan", "saran", "yang murah", "yang seger", "yang manis")),
     ("remove_item", ("hapus", "batalin", "batal", "nggak jadi", "buang", "dihapus")),
     ("update_quantity", ("jadiin", "jadi", "ubah", "kurangi", "tambah")),
     ("update_note", ("ganti", "ubah")),
@@ -202,8 +225,8 @@ class RuleParser:
     # ----- intent --------------------------------------------------------------
 
     def _classify(self, text: str, spans: list[_Span]) -> tuple[str, float]:
-        affirmative = tuple(token for token in tokenize(text) if token.isalnum())
-        if affirmative in {("iya",), ("iya", "kirim")}:
+        words = [token for token in tokenize(text) if token.isalnum()]
+        if _is_confirmation(words):
             return "confirm_order", 0.9
 
         kinds = {s.slot for s in spans}
@@ -242,13 +265,16 @@ class RuleParser:
         taken = [False] * len(tokens)
 
         spans: list[_Span] = []
-        # Rujukan lebih dulu: frasa seperti "yang nomor satu tadi" mengandung
-        # "nomor satu", jadi kalau nomor dicari duluan rujukannya terpotong.
-        spans += self._find_refs(tokens, taken)
-        spans += self._find_numbers(tokens, taken)  # "nomor empat" sebelum angka lepas
-        spans += self._find_menus(tokens, taken)
-        spans += self._find_variants(tokens, taken)
-        spans += self._find_quantities(tokens, taken)
+        # Konfirmasi ("oke kirim aja") tidak membawa menu. Tanpa pengecualian ini,
+        # kemiripan fuzzy "oke" ke "Coca-Cola" memicu needs_review.
+        if not _is_confirmation([t for t in tokens if t.isalnum()]):
+            # Rujukan lebih dulu: frasa seperti "yang nomor satu tadi" mengandung
+            # "nomor satu", jadi kalau nomor dicari duluan rujukannya terpotong.
+            spans += self._find_refs(tokens, taken)
+            spans += self._find_numbers(tokens, taken)  # "nomor empat" sebelum angka lepas
+            spans += self._find_menus(tokens, taken)
+            spans += self._find_variants(tokens, taken)
+            spans += self._find_quantities(tokens, taken)
         spans.sort(key=lambda s: s.start)
 
         intent, confidence = self._classify(normalized, spans)

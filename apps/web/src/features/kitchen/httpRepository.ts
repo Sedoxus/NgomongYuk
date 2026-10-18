@@ -10,20 +10,16 @@ import {
 import type { KitchenRepository } from './repository';
 
 /**
- * Implementasi ke NestJS API. Endpoint yang diharapkan (lihat README):
- *   GET   /api/orders/kitchen          -> KitchenBoardResponse
- *   PATCH /api/orders/:id/status       -> KitchenOrder   (body: UpdateOrderStatusRequest)
- *   WS    /api/ws/kitchen              -> KitchenEvent (JSON per pesan)
- * Semua response divalidasi dengan Zod dari contracts, jadi kalau backend
- * menyimpang dari kontrak, error muncul di sini — bukan di komponen.
+ * Implementasi ke NestJS API:
+ *   GET   /api/orders/kitchen              -> KitchenOrder[]
+ *   PATCH /api/orders/kitchen/:id/status   -> KitchenOrder (body: UpdateOrderStatusRequest)
+ *   SSE   /api/orders/kitchen/events       -> KitchenEvent
  */
 export class HttpKitchenRepository implements KitchenRepository {
   private readonly baseUrl: string;
-  private readonly wsUrl: string;
 
-  constructor(baseUrl = import.meta.env.VITE_API_URL ?? '', wsUrl?: string) {
+  constructor(baseUrl = import.meta.env.VITE_API_URL ?? '') {
     this.baseUrl = baseUrl;
-    this.wsUrl = wsUrl ?? import.meta.env.VITE_KITCHEN_WS_URL ?? deriveWsUrl(baseUrl);
   }
 
   async list(): Promise<KitchenOrder[]> {
@@ -34,7 +30,7 @@ export class HttpKitchenRepository implements KitchenRepository {
 
   async updateStatus(orderId: string, status: OrderStatus, version: number): Promise<KitchenOrder> {
     const body: UpdateOrderStatusRequest = { status, version };
-    const res = await fetch(`${this.baseUrl}/api/orders/${orderId}/status`, {
+    const res = await fetch(`${this.baseUrl}/api/orders/kitchen/${orderId}/status`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
@@ -44,37 +40,58 @@ export class HttpKitchenRepository implements KitchenRepository {
     return KitchenOrderSchema.parse(await res.json());
   }
 
-  subscribe(onEvent: (event: KitchenEvent) => void): () => void {
-    let socket: WebSocket | null = null;
+  subscribe(onEvent: (event: KitchenEvent) => void, onReconnect?: () => void): () => void {
+    let source: EventSource | null = null;
     let closed = false;
-    let retry = 1000;
+    let hadError = false;
 
     const connect = () => {
       if (closed) return;
-      socket = new WebSocket(this.wsUrl);
-      socket.onmessage = (msg) => {
-        const parsed = KitchenEventSchema.safeParse(JSON.parse(String(msg.data)));
-        if (parsed.success) onEvent(parsed.data);
+      source = new EventSource(`${this.baseUrl}/api/orders/kitchen/events`);
+
+      source.onopen = () => {
+        if (hadError) {
+          hadError = false;
+          onReconnect?.();
+        }
       };
-      socket.onopen = () => {
-        retry = 1000;
+
+      source.onmessage = (msg) => {
+        try {
+          const raw = JSON.parse(String(msg.data));
+          const parsed = KitchenEventSchema.safeParse(raw);
+          if (parsed.success) {
+            onEvent(parsed.data);
+          } else if (raw?.type === 'order.created' || raw?.type === 'order.updated') {
+            const rawOrder = raw.order ?? raw;
+            const fallbackOrder = {
+              ...rawOrder,
+              createdAt: rawOrder.createdAt ?? new Date().toISOString(),
+              confirmedAt: rawOrder.confirmedAt ?? null,
+              items: (rawOrder.items ?? []).map((it: Record<string, unknown>) => ({
+                ...it,
+                displayNumber: typeof it.displayNumber === 'number' ? it.displayNumber : null,
+              })),
+            };
+            onEvent({ type: raw.type, order: fallbackOrder });
+          } else if (raw && raw.id && raw.status) {
+            onEvent({ type: 'order.updated', order: raw });
+          }
+        } catch {
+          // ignore parsing error or heartbeat
+        }
       };
-      socket.onclose = () => {
-        if (closed) return;
-        setTimeout(connect, retry);
-        retry = Math.min(retry * 2, 15000);
+
+      source.onerror = () => {
+        hadError = true;
       };
     };
+
     connect();
 
     return () => {
       closed = true;
-      socket?.close();
+      source?.close();
     };
   }
-}
-
-function deriveWsUrl(baseUrl: string): string {
-  const origin = baseUrl || window.location.origin;
-  return origin.replace(/^http/, 'ws') + '/api/ws/kitchen';
 }
