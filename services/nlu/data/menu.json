@@ -42,71 +42,6 @@
       ]
     },
     {
-      "displayNumber": 3,
-      "name": "Mango Yogurt",
-      "category": "Dessert",
-      "priceRupiah": 22000,
-      "aliases": [
-        "yogurt mangga",
-        "yogurt",
-        "mango yoghurt",
-        "yoghurt"
-      ],
-      "tags": [],
-      "variants": [
-        "tanpa topping",
-        "extra mangga"
-      ]
-    },
-    {
-      "displayNumber": 4,
-      "name": "Chocolate Sundae",
-      "category": "Dessert",
-      "priceRupiah": 20000,
-      "aliases": [
-        "sundae cokelat",
-        "es krim cokelat",
-        "sundae",
-        "es krim"
-      ],
-      "tags": [],
-      "variants": [
-        "extra saus",
-        "tanpa kacang"
-      ]
-    },
-    {
-      "displayNumber": 5,
-      "name": "Strawberry Pie",
-      "category": "Dessert",
-      "priceRupiah": 19000,
-      "aliases": [
-        "pai stroberi",
-        "pie strawberry",
-        "pai"
-      ],
-      "tags": [],
-      "variants": [
-        "hangat"
-      ]
-    },
-    {
-      "displayNumber": 6,
-      "name": "Banana Smoothie",
-      "category": "Dessert",
-      "priceRupiah": 21000,
-      "aliases": [
-        "smoothie pisang",
-        "smoothie",
-        "jus pisang"
-      ],
-      "tags": [],
-      "variants": [
-        "tanpa gula",
-        "extra susu"
-      ]
-    },
-    {
       "displayNumber": 7,
       "name": "Paket Nasi Ayam",
       "category": "Makanan",
@@ -124,23 +59,6 @@
       ]
     },
     {
-      "displayNumber": 8,
-      "name": "Chicken Burger",
-      "category": "Makanan",
-      "priceRupiah": 26000,
-      "aliases": [
-        "burger ayam",
-        "burger chicken",
-        "chicken burger"
-      ],
-      "tags": [],
-      "variants": [
-        "pedas",
-        "tanpa sayur",
-        "extra saus"
-      ]
-    },
-    {
       "displayNumber": 9,
       "name": "Cheeseburger",
       "category": "Makanan",
@@ -155,109 +73,6 @@
         "tanpa acar",
         "extra keju",
         "tanpa saus"
-      ]
-    },
-    {
-      "displayNumber": 10,
-      "name": "Beef Burger Deluxe",
-      "category": "Makanan",
-      "priceRupiah": 35000,
-      "aliases": [
-        "burger sapi",
-        "beef burger",
-        "burger deluxe",
-        "deluxe"
-      ],
-      "tags": [],
-      "variants": [
-        "tanpa acar",
-        "extra keju",
-        "tanpa sayur"
-      ]
-    },
-    {
-      "displayNumber": 11,
-      "name": "Chicken Nugget",
-      "category": "Makanan",
-      "priceRupiah": 18000,
-      "aliases": [
-        "nugget",
-        "naget",
-        "nugget ayam",
-        "chicken naget"
-      ],
-      "tags": [],
-      "variants": [
-        "saus sambal",
-        "saus tomat",
-        "tanpa saus"
-      ]
-    },
-    {
-      "displayNumber": 12,
-      "name": "French Fries",
-      "category": "Makanan",
-      "priceRupiah": 15000,
-      "aliases": [
-        "kentang",
-        "kentang goreng",
-        "fries",
-        "french fris"
-      ],
-      "tags": [],
-      "variants": [
-        "extra saus",
-        "asin",
-        "tanpa garam"
-      ]
-    },
-    {
-      "displayNumber": 13,
-      "name": "Coca-Cola",
-      "category": "Minuman",
-      "priceRupiah": 10000,
-      "aliases": [
-        "coca cola",
-        "coke",
-        "cola",
-        "koka kola"
-      ],
-      "tags": [],
-      "variants": [
-        "tanpa es",
-        "dingin"
-      ]
-    },
-    {
-      "displayNumber": 14,
-      "name": "Fanta Orange",
-      "category": "Minuman",
-      "priceRupiah": 10000,
-      "aliases": [
-        "fanta",
-        "fanta jeruk",
-        "orange"
-      ],
-      "tags": [],
-      "variants": [
-        "tanpa es",
-        "dingin"
-      ]
-    },
-    {
-      "displayNumber": 15,
-      "name": "Ice Lemon Tea",
-      "category": "Minuman",
-      "priceRupiah": 12000,
-      "aliases": [
-        "lemon tea",
-        "teh lemon",
-        "es lemon tea"
-      ],
-      "tags": [],
-      "variants": [
-        "tanpa es",
-        "less sugar"
       ]
     },
     {
