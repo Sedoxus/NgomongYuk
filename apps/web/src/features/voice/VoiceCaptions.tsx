@@ -4,8 +4,16 @@ type VoiceCaptionsProps = {
   state: StreamState;
   partial: string;
   finals: string[];
+  latencyMs?: number | null;
   isProcessing: boolean;
 };
+
+function formatLatency(latencyMs: number | null | undefined): string | null {
+  if (latencyMs == null || !Number.isFinite(latencyMs) || latencyMs < 0) {
+    return null;
+  }
+  return `${Math.round(latencyMs)} ms`;
+}
 
 function emptyText(state: StreamState): string {
   if (state === 'finalizing') return 'Memproses ucapan terakhir...';
@@ -18,10 +26,17 @@ function emptyText(state: StreamState): string {
  * Subtitle ucapan pelanggan: ucapan terbaru besar di bawah, ucapan
  * sebelumnya mengecil dan memudar ke atas.
  */
-export function VoiceCaptions({ state, partial, finals, isProcessing }: VoiceCaptionsProps) {
+export function VoiceCaptions({
+  state,
+  partial,
+  finals,
+  latencyMs = null,
+  isProcessing,
+}: VoiceCaptionsProps) {
   const latestFinal = partial ? null : (finals[finals.length - 1] ?? null);
   const history = partial ? finals.slice(-2) : finals.slice(-3, -1);
   const isEmpty = !partial && latestFinal === null;
+  const formattedLatency = formatLatency(latencyMs);
 
   return (
     <div
@@ -40,8 +55,13 @@ export function VoiceCaptions({ state, partial, finals, isProcessing }: VoiceCap
 
       {latestFinal !== null && (
         <div>
-          <span className="mb-1.5 inline-flex text-[11px] font-semibold tracking-[0.12em] text-night-faint uppercase">
-            Ucapan selesai
+          <span className="mb-1.5 inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.12em] text-night-faint uppercase">
+            <span>Ucapan selesai</span>
+            {formattedLatency && (
+              <span className="font-mono tracking-normal text-night-muted normal-case">
+                · {formattedLatency}
+              </span>
+            )}
           </span>
           <p className="text-xl leading-snug font-medium text-[#d8cfc9] lg:text-3xl">
             {latestFinal}
@@ -53,7 +73,12 @@ export function VoiceCaptions({ state, partial, finals, isProcessing }: VoiceCap
         <div>
           <span className="mb-1.5 inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.12em] text-voice-soft uppercase">
             <span className="status-dot" data-tone="blue" data-pulse="true" aria-hidden="true" />
-            Ucapan sementara
+            <span>Ucapan sementara</span>
+            {formattedLatency && (
+              <span className="font-mono tracking-normal text-voice-soft/80 normal-case">
+                · {formattedLatency}
+              </span>
+            )}
           </span>
           <p className="sr-only">{partial}</p>
           {/* Kata dipecah supaya kata baru muncul satu per satu; teks utuhnya di atas untuk pembaca layar. */}

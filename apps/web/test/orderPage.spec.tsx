@@ -28,6 +28,7 @@ const asrMock = vi.hoisted(() => ({
     state: 'idle' as 'idle' | 'connecting' | 'listening' | 'error',
     partial: '',
     finals: [] as string[],
+    latencyMs: null as number | null,
     isSpeaking: false,
     isProcessing: false,
     error: null as string | null,

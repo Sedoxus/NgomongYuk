@@ -87,6 +87,7 @@ export function useAsrStream({ onFinal, onBargeIn }: UseAsrStreamOptions = {}) {
   const [state, setState] = useState<StreamState>('idle');
   const [partial, setPartial] = useState('');
   const [finals, setFinals] = useState<string[]>([]);
+  const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -168,6 +169,7 @@ export function useAsrStream({ onFinal, onBargeIn }: UseAsrStreamOptions = {}) {
     onBargeInRef.current?.();
     setError(null);
     setPartial('');
+    setLatencyMs(null);
     setIsSpeaking(false);
     setIsProcessing(false);
     setState('connecting');
@@ -232,12 +234,14 @@ export function useAsrStream({ onFinal, onBargeIn }: UseAsrStreamOptions = {}) {
         setIsProcessing(false);
         if (data.type === 'partial') {
           setPartial(data.text);
+          setLatencyMs(data.latency_ms);
           return;
         }
 
         if (deliverFinal(data)) {
           setFinals((current) => appendFinalTranscript(current, data.text));
           setPartial('');
+          setLatencyMs(data.latency_ms);
         }
       };
 
@@ -272,6 +276,7 @@ export function useAsrStream({ onFinal, onBargeIn }: UseAsrStreamOptions = {}) {
     state,
     partial,
     finals,
+    latencyMs,
     isSpeaking,
     isProcessing,
     error,

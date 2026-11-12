@@ -19,9 +19,15 @@ class FakeWhisperModel:
 
 fake_faster_whisper = types.ModuleType("faster_whisper")
 fake_faster_whisper.WhisperModel = FakeWhisperModel
+_previous_faster_whisper = sys.modules.get("faster_whisper")
 sys.modules["faster_whisper"] = fake_faster_whisper
-
-from app import main  # noqa: E402
+try:
+    from app import main  # noqa: E402
+finally:
+    if _previous_faster_whisper is None:
+        sys.modules.pop("faster_whisper", None)
+    else:
+        sys.modules["faster_whisper"] = _previous_faster_whisper
 
 
 class AudioAccumulatorTests(unittest.TestCase):
@@ -259,6 +265,30 @@ class StopEndpointTests(unittest.TestCase):
 
         self.assertEqual(messages, [{"type": "closed"}])
         transcribe.assert_not_called()
+
+
+class TranscribeBufferModeTests(unittest.TestCase):
+    def test_partial_skips_prompt_and_temperature_retries_while_final_keeps_prompt(self) -> None:
+        calls: list[dict[str, object]] = []
+
+        class RecordingModel:
+            def transcribe(self, _audio: np.ndarray, **kwargs: object) -> tuple[list[object], object]:
+                calls.append(kwargs)
+                return ([], None)
+
+        audio = np.zeros(1600, dtype=np.float32)
+        with (
+            mock.patch.object(main, "partial_model", RecordingModel()),
+            mock.patch.object(main, "final_model", RecordingModel()),
+        ):
+            main.transcribe_buffer(audio, beam_size=1, final=False)
+            main.transcribe_buffer(audio, beam_size=5, final=True)
+
+        self.assertIsNone(calls[0]["initial_prompt"])
+        self.assertEqual(calls[0]["temperature"], 0.0)
+        self.assertFalse(calls[0]["condition_on_previous_text"])
+        self.assertIsNotNone(calls[1]["initial_prompt"])
+        self.assertNotIn("temperature", calls[1])
 
 
 if __name__ == "__main__":

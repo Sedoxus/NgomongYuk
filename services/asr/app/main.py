@@ -19,6 +19,7 @@ from .streaming import (
     TranscriptionJob,
     run_inference,
 )
+from .vad import StreamingSileroVad, load_silero_onnx_session
 
 
 app = FastAPI(
@@ -69,18 +70,33 @@ final_model = _load(FINAL_MODEL_SIZE)
 model_lock = asyncio.Lock()
 
 SAMPLE_RATE = 16_000
-PARTIAL_INTERVAL_SEC = 1.0
+PARTIAL_INTERVAL_SEC = 0.6
 PARTIAL_WINDOW_SEC = 3
-# Worklet sekarang mengirim batch 200 ms, jadi RMS lebih stabil daripada packet
-# 128 sample sebelumnya. Threshold 0.01 mencegah noise ruangan memicu partial.
+# Fallback RMS bila ASR_VAD_MODE=rms atau ONNX Silero tidak tersedia.
 SILENCE_THRESHOLD = 0.01
-SILENCE_DURATION_SEC = 0.7
+VAD_MODE = os.getenv("ASR_VAD_MODE", "silero").strip().lower()
+VAD_THRESHOLD = float(os.getenv("ASR_VAD_THRESHOLD", "0.5"))
+VAD_EXIT_THRESHOLD = float(os.getenv("ASR_VAD_EXIT_THRESHOLD", "0.35"))
+MIN_SPEECH_MS = int(os.getenv("ASR_MIN_SPEECH_MS", "200"))
+SILENCE_MS = int(os.getenv("ASR_SILENCE_MS", "700"))
+SILENCE_DURATION_SEC = SILENCE_MS / 1_000
+MAX_UTTERANCE_SEC = float(os.getenv("ASR_MAX_UTTERANCE_SEC", "15.0"))
 #: Segmen dengan no_speech_prob di atas ini dibuang sebelum dipakai.
 NO_SPEECH_THRESHOLD = float(os.getenv("ASR_NO_SPEECH_THRESHOLD", "0.5"))
 #: Batas tunggu server memproses ucapan terakhir setelah klien menekan berhenti.
 #: Final di CPU bisa 2–4 detik, ditambah antrean partial yang sedang berjalan.
 #: Harus lebih pendek dari batas tunggu browser supaya server selesai lebih dulu.
 STOP_FLUSH_TIMEOUT_SEC = 8.0
+
+silero_session = load_silero_onnx_session() if VAD_MODE == "silero" else None
+if VAD_MODE == "silero" and silero_session is None:
+    logging.getLogger("asr").warning(
+        "Model Silero VAD tidak tersedia; memakai fallback VAD berbasis RMS."
+    )
+
+
+def create_vad() -> StreamingSileroVad:
+    return StreamingSileroVad(silero_session, rms_threshold=SILENCE_THRESHOLD)
 
 
 def is_stop_message(text: str) -> bool:
@@ -99,15 +115,24 @@ def should_enqueue_transcription(total_samples: int, has_speech: bool) -> bool:
 def transcribe_buffer(audio: np.ndarray, beam_size: int = 5, *, final: bool = True) -> str:
     # Pilih model sesuai tahap: final=True -> model akurat, final=False -> model cepat.
     model = final_model if final else partial_model
+    extra_kwargs: dict[str, object] = {}
+    if not final:
+        # Partial hanya untuk pratinjau cepat: cegah temperature retry loop
+        # (bisa 10+ detik di CPU) dan lewati prompt menu supaya respons <0.5 dtk.
+        extra_kwargs["temperature"] = 0.0
+        extra_kwargs["condition_on_previous_text"] = False
     segments, _ = model.transcribe(
         audio,
         language="id",
         beam_size=beam_size,
-        vad_filter=True,
-        # Sebut kosakata menu lebih dulu: tanpa ini nama produk ditulis
-        # sekenanya karena jarang muncul di data latih Whisper.
-        initial_prompt=initial_prompt(),
+        # Bila Silero VAD sudah menyaring di depan saat streaming, hindari
+        # menjalankan Silero VAD dua kali di dalam faster-whisper.
+        vad_filter=silero_session is None,
+        # Sebut kosakata menu lebih dulu saat final: tanpa ini nama produk
+        # ditulis sekenanya karena jarang muncul di data latih Whisper.
+        initial_prompt=initial_prompt() if final else None,
         no_speech_threshold=NO_SPEECH_THRESHOLD,
+        **extra_kwargs,
     )
     kept: list[str] = []
     for segment in segments:
@@ -203,6 +228,7 @@ async def health() -> dict[str, str]:
         "service": "asr",
         "partial_model": PARTIAL_MODEL_SIZE,
         "final_model": FINAL_MODEL_SIZE,
+        "vad": "silero" if silero_session is not None else "rms",
     }
 
 
@@ -211,12 +237,16 @@ async def ws_transcribe(websocket: WebSocket) -> None:
     await websocket.accept()
 
     buffer = AudioAccumulator()
+    vad = create_vad()
     jobs = LatestTranscriptionQueue()
     worker = asyncio.create_task(transcription_worker(websocket, jobs))
     utterance_id = 0
     samples_since_partial = 0
     silent_samples = 0
+    speech_samples = 0
     has_speech = False
+    min_speech_samples = int((MIN_SPEECH_MS / 1_000) * SAMPLE_RATE)
+    max_utterance_samples = int(MAX_UTTERANCE_SEC * SAMPLE_RATE)
 
     try:
         while True:
@@ -234,25 +264,32 @@ async def ws_transcribe(websocket: WebSocket) -> None:
             buffer.append(chunk)
             samples_since_partial += len(chunk)
 
-            rms = float(np.sqrt(np.mean(chunk**2)))
-            is_silent = rms < SILENCE_THRESHOLD
+            speech_prob = vad.speech_probability(chunk)
+            threshold = VAD_EXIT_THRESHOLD if has_speech else VAD_THRESHOLD
+            is_silent = speech_prob < threshold
             if is_silent:
                 silent_samples += len(chunk)
+                if not has_speech:
+                    speech_samples = 0
             else:
                 silent_samples = 0
-                has_speech = True
+                speech_samples += len(chunk)
+                if speech_samples >= min_speech_samples:
+                    has_speech = True
 
-            if (
-                silent_samples >= SILENCE_DURATION_SEC * SAMPLE_RATE
-            ):
+            reached_silence = silent_samples >= SILENCE_DURATION_SEC * SAMPLE_RATE
+            reached_max_duration = has_speech and buffer.total_samples >= max_utterance_samples
+            if reached_silence or reached_max_duration:
                 if should_enqueue_transcription(buffer.total_samples, has_speech):
                     await jobs.submit(
                         TranscriptionJob("final", buffer.snapshot(), utterance_id)
                     )
                 buffer.reset()
+                vad.reset()
                 utterance_id += 1
                 samples_since_partial = 0
                 silent_samples = 0
+                speech_samples = 0
                 has_speech = False
                 continue
 
