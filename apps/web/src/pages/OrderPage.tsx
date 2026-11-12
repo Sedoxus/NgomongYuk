@@ -158,6 +158,7 @@ function OrderSessionView({
     state: asrState,
     partial,
     finals,
+    latencyMs,
     isSpeaking: isCustomerSpeaking,
     isProcessing: isAsrProcessing,
     error: asrError,
@@ -303,6 +304,7 @@ function OrderSessionView({
             state={asrState}
             partial={partial}
             finals={finals}
+            latencyMs={latencyMs}
             isProcessing={isProcessing}
           />
         </section>
