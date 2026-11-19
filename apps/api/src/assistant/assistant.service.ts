@@ -7,6 +7,8 @@ import {
   type MenuItem,
   type NluPrediction,
   type NluSlot,
+  type OrderItem,
+  type PendingClarification,
   type OrderStatus,
   type OrderSummary,
   type ToolInput,
@@ -21,6 +23,7 @@ import type { ToolContext, ToolOutputs } from './tool.types';
 import { routeIntent } from './intent-router';
 import {
   addedResponse,
+  ambiguousItemResponse,
   cancellationResponse,
   clarificationResponse,
   confirmationResponse,
@@ -29,12 +32,25 @@ import {
   greetingResponse,
   menuResponse,
   orderResponse,
+  PLAIN_LABEL,
   repeatResponse,
 } from './response-templates';
 
 // Ambang keyakinan NLU. Di bawah ini sistem tidak berani mengeksekusi tool;
 // ia minta klarifikasi daripada menebak maksud customer.
 const MIN_CONFIDENCE = 0.7;
+
+// Slot yang ikut menyusun satu baris pesanan, dibaca menurut urutan token.
+const RELEVANT_ITEM_SLOTS = new Set<NluSlot['type']>([
+  'menu',
+  'menu_number',
+  'quantity',
+  'variant',
+]);
+
+// Satu menu beserta jumlah dan variannya, hasil pemasangan slot per ucapan.
+type ParsedItem = { menuSlot: NluSlot; quantity?: number; variant?: string };
+
 
 function isDoneAddingUtterance(text: string): boolean {
   const normalized = text
@@ -115,6 +131,34 @@ export class AssistantService {
     let updatedOrder: OrderSummary | null = null;
     let recommendations = savedContext.last_recommendations;
     let lastMentionedItemId = savedContext.last_mentioned_item_id;
+    // Pertanyaan pilihan yang masih menggantung dari giliran sebelumnya; dibuang
+    // begitu terjawab, atau begitu pelanggan membicarakan hal lain.
+    let pendingClarification: PendingClarification | null = null;
+
+    // 5b) Jawaban atas pertanyaan "biasa atau pedas?" dijawab lebih dulu,
+    //     sebelum NLU ikut bicara: "biasa" bukan nama menu dan bukan intent,
+    //     jadi jalur normal tidak akan pernah bisa memahaminya.
+    const jawaban = await this.resolveClarification(savedContext, input, toolContext);
+    if (jawaban) {
+      await this.sessions.patch(input.sessionId, {
+        pending_clarification: null,
+        last_processed_request_id: input.requestId,
+        recent_turns: [
+          ...savedContext.recent_turns,
+          { speaker: 'customer', text: input.text },
+          { speaker: 'assistant', text: jawaban.responseText },
+        ],
+      });
+      return {
+        turnId: input.turnId,
+        prediction,
+        executedTool: jawaban.executedTool,
+        phase: jawaban.order ? STATUS_TO_PHASE[jawaban.order.status] : savedContext.phase,
+        responseText: jawaban.responseText,
+        order: jawaban.order,
+        needsClarification: false,
+      };
+    }
 
     // 6) Guard keyakinan: kalau NLU ragu (< 0.7) atau menandai perlu dicek,
     //    jangan eksekusi apa pun -> minta customer perjelas.
@@ -181,6 +225,7 @@ export class AssistantService {
         executedTool = result.executedTool;
         needsClarification = result.needsClarification;
         updatedOrder = result.order;
+        pendingClarification = result.pendingClarification ?? null;
         if (result.lastMentionedItemId !== undefined) {
           lastMentionedItemId = result.lastMentionedItemId;
         }
@@ -200,6 +245,7 @@ export class AssistantService {
       draft_version: currentOrder?.version ?? savedContext.draft_version,
       last_recommendations: recommendations,
       last_mentioned_item_id: lastMentionedItemId,
+      pending_clarification: pendingClarification,
       last_processed_request_id: input.requestId,
       recent_turns: [
         ...savedContext.recent_turns,
@@ -239,6 +285,7 @@ export class AssistantService {
     needsClarification: boolean;
     order: OrderSummary | null;
     lastMentionedItemId?: string | null;
+    pendingClarification?: PendingClarification | null;
   }> {
     switch (route) {
       // Sapaan: balas template, tanpa tool.
@@ -289,26 +336,36 @@ export class AssistantService {
       // Tambah item: hanya saat masih mengumpulkan pesanan. Cari menu yang
       // dimaksud dari slot, ambil quantity + catatan, lalu panggil tool add_items.
       case 'add_items': {
-        if (context.phase !== 'collecting') return this.result(clarificationResponse(), null, true);
-        const menuSlot = this.slot(prediction, 'menu') ?? this.slot(prediction, 'menu_number');
-        const item = menuSlot ? await this.resolveMenuItem(menuSlot, toolContext) : null;
-        if (!item) return this.result(clarificationResponse(), null, true);
-        const quantity = this.quantity(prediction) ?? 1;
-        const note = this.slot(prediction, 'variant');
-        const request: ToolInput<'add_items'> = {
-          requestId: input.requestId,
-          items: [
-            {
-              menuItemId: item.id,
-              quantity,
-              ...(note && typeof note.value === 'string' ? { modifierNotes: note.value } : {}),
-            },
-          ],
-        };
-        const order = await this.runTool('add_items', request, toolContext);
+        if (!(await this.reopenIfConfirming(context)))
+          return this.result(clarificationResponse(), null, true);
+        // Satu ucapan bisa memuat lebih dari satu menu ("dua ayam crispy sama
+        // satu es teh"). Tiap menu dipasangkan dengan jumlah dan variannya
+        // sendiri, lalu dikirim sebagai satu panggilan add_items.
+        const parsed = this.pairItems(prediction);
+        const items: ToolInput<'add_items'>['items'] = [];
+        let lastItemId: string | undefined;
+        for (const entry of parsed) {
+          const menuItem = await this.resolveMenuItem(entry.menuSlot, toolContext);
+          // Sengaja semua-atau-tidak: menu yang tidak dikenali tidak boleh
+          // dibuang diam-diam, karena pelanggan akan dengar "sudah ditambahkan"
+          // untuk pesanan yang tidak lengkap.
+          if (!menuItem) return this.result(clarificationResponse(), null, true);
+          lastItemId = menuItem.id;
+          items.push({
+            menuItemId: menuItem.id,
+            quantity: entry.quantity ?? 1,
+            ...(entry.variant ? { modifierNotes: entry.variant } : {}),
+          });
+        }
+        if (items.length === 0) return this.result(clarificationResponse(), null, true);
+        const order = await this.runTool(
+          'add_items',
+          { requestId: input.requestId, items },
+          toolContext,
+        );
         return {
           ...this.result(addedResponse(order), 'add_items', false, order),
-          lastMentionedItemId: item.id,
+          lastMentionedItemId: lastItemId,
         };
       }
       // Ubah pesanan (hapus/jumlah/catatan): hanya saat 'collecting'. Cari menu
@@ -317,12 +374,36 @@ export class AssistantService {
       case 'remove_item':
       case 'update_quantity':
       case 'update_note': {
-        if (context.phase !== 'collecting') return this.result(clarificationResponse(), null, true);
+        if (!(await this.reopenIfConfirming(context)))
+          return this.result(clarificationResponse(), null, true);
         const menuSlot = this.slot(prediction, 'menu') ?? this.slot(prediction, 'menu_number');
         const menuItem = menuSlot ? await this.resolveMenuItem(menuSlot, toolContext) : null;
         const order = await this.orders.findBySessionId(input.sessionId);
-        const matches = order?.items.filter((item) => item.menuItemId === menuItem?.id) ?? [];
-        if (matches.length !== 1) return this.result(clarificationResponse(), null, true);
+        const baris = order?.items.filter((item) => item.menuItemId === menuItem?.id) ?? [];
+        // Menu yang sama bisa punya beberapa baris kalau catatannya berbeda.
+        // Persempit pakai varian yang disebut; kalau masih ambigu, sebutkan
+        // pilihannya alih-alih membalas "belum yakin".
+        const matches = this.narrowByVariant(baris, this.slot(prediction, 'variant'));
+        if (matches.length === 0) return this.result(clarificationResponse(), null, true);
+        if (matches.length > 1) {
+          // Pertanyaannya disimpan supaya jawaban pelanggan pada giliran
+          // berikutnya ("biasa") bisa dicocokkan kembali ke baris yang benar.
+          return {
+            ...this.result(ambiguousItemResponse(matches), null, true),
+            pendingClarification: {
+              route,
+              options: matches.map((item) => ({
+                order_item_id: item.id,
+                label: item.modifierNotes?.trim() || PLAIN_LABEL,
+              })),
+              quantity: this.quantity(prediction) ?? null,
+              modifier_notes:
+                typeof this.slot(prediction, 'variant')?.value === 'string'
+                  ? String(this.slot(prediction, 'variant')?.value)
+                  : null,
+            },
+          };
+        }
         const orderItemId = matches[0].id;
         if (route === 'remove_item') {
           const updated = await this.runTool(
@@ -458,6 +539,97 @@ export class AssistantService {
     return recommendations.find((item) => item.rank === rank)?.menu_item_id ?? null;
   }
 
+  /**
+   * Cocokkan ucapan pelanggan ke salah satu pilihan yang sedang ditanyakan.
+   *
+   * Jawaban seperti "biasa" atau "yang pedas" bukan nama menu dan bukan intent,
+   * jadi NLU tidak punya tempat untuk menaruhnya. Pencocokannya dilakukan ke
+   * teks mentah: label pilihan harus muncul sebagai kata utuh di ucapan.
+   */
+  private matchClarificationOption(
+    pending: PendingClarification,
+    text: string,
+  ): PendingClarification['options'][number] | null {
+    const ucapan = ` ${text.toLocaleLowerCase('id').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+    const cocok = pending.options.filter((option) =>
+      ucapan.includes(` ${option.label.toLocaleLowerCase('id')} `),
+    );
+    return cocok.length === 1 ? cocok[0] : null;
+  }
+
+  /** Jalankan aksi yang tertunda begitu pelanggan menyebut pilihannya. */
+  private async resolveClarification(
+    context: Awaited<ReturnType<SessionService['get']>> & {},
+    input: AssistantTurnRequest,
+    toolContext: ToolContext,
+  ): Promise<{
+    responseText: string;
+    executedTool: ToolName;
+    order: OrderSummary | null;
+  } | null> {
+    const pending = context.pending_clarification;
+    if (!pending) return null;
+    const pilihan = this.matchClarificationOption(pending, input.text);
+    if (!pilihan) return null;
+
+    const orderItemId = pilihan.order_item_id;
+    if (pending.route === 'remove_item') {
+      const order = await this.runTool(
+        'remove_item',
+        { requestId: input.requestId, orderItemId },
+        toolContext,
+      );
+      return {
+        responseText: `Sudah dihapus. ${orderResponse(order)}`,
+        executedTool: 'remove_item',
+        order,
+      };
+    }
+    if (pending.route === 'update_quantity' && pending.quantity !== null) {
+      const order = await this.runTool(
+        'update_quantity',
+        { requestId: input.requestId, orderItemId, quantity: pending.quantity },
+        toolContext,
+      );
+      return {
+        responseText: `Jumlah pesanan sudah diperbarui. ${orderResponse(order)}`,
+        executedTool: 'update_quantity',
+        order,
+      };
+    }
+    if (pending.route === 'update_note' && pending.modifier_notes !== null) {
+      const order = await this.runTool(
+        'update_note',
+        { requestId: input.requestId, orderItemId, modifierNotes: pending.modifier_notes },
+        toolContext,
+      );
+      return {
+        responseText: `Catatan sudah diperbarui. ${orderResponse(order)}`,
+        executedTool: 'update_note',
+        order,
+      };
+    }
+    return null;
+  }
+
+  /**
+   * Pastikan pesanan masih boleh diubah; buka kembali kalau sudah menunggu
+   * konfirmasi.
+   *
+   * Pelanggan paling sering menyadari kesalahan justru saat membaca ringkasan
+   * di layar. Menolak perintah ubah/hapus di fase itu berarti satu-satunya
+   * jalan keluar adalah membatalkan seluruh pesanan — dan balasannya pun
+   * menyesatkan ("belum yakin", padahal sistem paham betul maksudnya).
+   */
+  private async reopenIfConfirming(
+    context: Awaited<ReturnType<SessionService['get']>> & {},
+  ): Promise<boolean> {
+    if (context.phase === 'collecting') return true;
+    if (context.phase !== 'awaiting_confirmation' || !context.order_id) return false;
+    await this.orderActions.reopenForEditing(context.order_id);
+    return true;
+  }
+
   // Ambil slot pertama bertipe tertentu dari hasil NLU (mis. 'menu', 'quantity').
   private slot(prediction: NluPrediction, type: NluSlot['type']): NluSlot | undefined {
     return prediction.slots.find((slot) => slot.type === type);
@@ -465,10 +637,65 @@ export class AssistantService {
 
   // Ambil nilai quantity dari slot sebagai angka (menerima angka maupun string digit).
   private quantity(prediction: NluPrediction): number | undefined {
-    const value = this.slot(prediction, 'quantity')?.value;
+    return this.quantityValue(this.slot(prediction, 'quantity'));
+  }
+
+  private quantityValue(slot: NluSlot | undefined): number | undefined {
+    const value = slot?.value;
     if (typeof value === 'number') return value;
     if (typeof value === 'string' && /^\d+$/.test(value)) return Number(value);
     return undefined;
+  }
+
+  /**
+   * Pasangkan tiap slot menu dengan jumlah dan variannya menurut urutan token.
+   *
+   * Jumlah yang disebut sebelum nama menu mengikat ke menu berikutnya ("dua
+   * ayam crispy"); yang disebut sesudahnya mengikat ke menu terakhir selama
+   * menu itu belum punya jumlah ("ayam crispy dua"). Tanpa ini hanya slot
+   * pertama tiap tipe yang terbaca, sehingga menu kedua dalam satu ucapan
+   * hilang tanpa pemberitahuan.
+   */
+  private pairItems(prediction: NluPrediction): ParsedItem[] {
+    const urut = prediction.slots
+      .filter((slot) => RELEVANT_ITEM_SLOTS.has(slot.type))
+      .slice()
+      .sort((a, b) => a.start - b.start);
+
+    const hasil: ParsedItem[] = [];
+    let pendingQuantity: number | undefined;
+
+    for (const slot of urut) {
+      const terakhir = hasil[hasil.length - 1];
+      if (slot.type === 'quantity') {
+        const value = this.quantityValue(slot);
+        if (value === undefined) continue;
+        if (terakhir && terakhir.quantity === undefined) terakhir.quantity = value;
+        else pendingQuantity = value;
+        continue;
+      }
+      if (slot.type === 'variant') {
+        if (terakhir && terakhir.variant === undefined && typeof slot.value === 'string') {
+          terakhir.variant = slot.value;
+        }
+        continue;
+      }
+      hasil.push({ menuSlot: slot, quantity: pendingQuantity, variant: undefined });
+      pendingQuantity = undefined;
+    }
+    return hasil;
+  }
+
+  // Dari beberapa baris struk bermenu sama, ambil yang catatannya cocok dengan
+  // varian yang disebut. Kalau tidak ada yang cocok, kembalikan apa adanya
+  // supaya pemanggil yang memutuskan cara bertanya.
+  private narrowByVariant(items: OrderItem[], variant: NluSlot | undefined): OrderItem[] {
+    if (items.length <= 1 || !variant || typeof variant.value !== 'string') return items;
+    const dicari = variant.value.toLocaleLowerCase('id').trim();
+    const cocok = items.filter(
+      (item) => (item.modifierNotes ?? '').toLocaleLowerCase('id').trim() === dicari,
+    );
+    return cocok.length > 0 ? cocok : items;
   }
 
   // Simpan maksimal 5 menu teratas sebagai rekomendasi (untuk rujukan "yang pertama").

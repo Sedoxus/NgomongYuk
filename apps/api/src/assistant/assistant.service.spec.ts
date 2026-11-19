@@ -369,4 +369,231 @@ describe('AssistantService.handleTurn', () => {
       'update_note', { requestId, orderItemId, modifierNotes: 'tanpa pedas' }, context,
     );
   });
+
+  it('adds every menu named in one utterance, not just the first', async () => {
+    const esTehId = '66666666-6666-4666-8666-666666666666';
+    const esTeh: MenuItem = {
+      ...menuItem,
+      id: esTehId,
+      displayNumber: 2,
+      name: 'Es Teh Manis',
+      aliases: ['es teh'],
+      priceRupiah: 6_000,
+    };
+    const kit = createService();
+    kit.execute.mockImplementation((name: string): Promise<unknown> => {
+      if (name === 'search_menu') {
+        return Promise.resolve({ toolName: name, mode: 'read', data: [menuItem, esTeh] });
+      }
+      return Promise.resolve({ toolName: name, mode: 'mutate', data: order });
+    });
+    // "dua ayam crispy pedas sama satu es teh manis"
+    kit.predict.mockResolvedValue(makePrediction('add_order', [
+      makeSlot('quantity', 2, { start: 0, end: 1 }),
+      makeSlot('menu', 'Ayam Crispy', { display_number: 1, start: 1, end: 3 }),
+      makeSlot('variant', 'pedas', { start: 3, end: 4 }),
+      makeSlot('quantity', 1, { start: 5, end: 6 }),
+      makeSlot('menu', 'Es Teh Manis', { display_number: 2, start: 6, end: 9 }),
+    ]));
+
+    const result = await kit.service.handleTurn(
+      makeRequest({ text: 'dua ayam crispy pedas sama satu es teh manis' }),
+    );
+
+    expect(kit.execute).toHaveBeenCalledWith(
+      'add_items',
+      {
+        requestId,
+        items: [
+          { menuItemId, quantity: 2, modifierNotes: 'pedas' },
+          { menuItemId: esTehId, quantity: 1 },
+        ],
+      },
+      context,
+    );
+    expect(result.needsClarification).toBe(false);
+  });
+
+  it('binds a quantity spoken after the menu name to that menu', async () => {
+    const kit = createService();
+    // "ayam crispy lima"
+    kit.predict.mockResolvedValue(makePrediction('add_order', [
+      makeSlot('menu', 'Ayam Crispy', { display_number: 1, start: 0, end: 2 }),
+      makeSlot('quantity', 5, { start: 2, end: 3 }),
+    ]));
+
+    await kit.service.handleTurn(makeRequest({ text: 'ayam crispy lima' }));
+
+    expect(kit.execute).toHaveBeenCalledWith(
+      'add_items', { requestId, items: [{ menuItemId, quantity: 5 }] }, context,
+    );
+  });
+
+  it('names the options instead of giving up when one menu has several order lines', async () => {
+    const pedasItemId = '77777777-7777-4777-8777-777777777777';
+    const duaBaris: OrderSummary = {
+      ...order,
+      items: [
+        order.items[0],
+        {
+          ...order.items[0],
+          id: pedasItemId,
+          quantity: 1,
+          modifierNotes: 'pedas',
+          lineTotalRupiah: 18_000,
+        },
+      ],
+    };
+    const kit = createService(makeContext(), duaBaris);
+    kit.predict.mockResolvedValue(makePrediction('remove_item', [
+      makeSlot('menu', 'Ayam Crispy', { display_number: 1 }),
+    ]));
+
+    const result = await kit.service.handleTurn(makeRequest({ text: 'ayam crispy tidak jadi' }));
+
+    expect(result.executedTool).toBeNull();
+    expect(result.needsClarification).toBe(true);
+    expect(result.responseText).toContain('biasa');
+    expect(result.responseText).toContain('pedas');
+  });
+
+  it('remembers the question it asked so the next turn can answer it', async () => {
+    const pedasItemId = '77777777-7777-4777-8777-777777777777';
+    const pedasLine = {
+      ...order.items[0],
+      id: pedasItemId,
+      quantity: 1,
+      modifierNotes: 'pedas',
+      lineTotalRupiah: 18_000,
+    };
+    const duaBaris: OrderSummary = { ...order, items: [order.items[0], pedasLine] };
+
+    // Giliran 1: pertanyaannya diajukan dan pilihannya disimpan ke Redis.
+    const tanya = createService(makeContext(), duaBaris);
+    tanya.predict.mockResolvedValue(makePrediction('remove_item', [
+      makeSlot('menu', 'Ayam Crispy', { display_number: 1 }),
+    ]));
+    await tanya.service.handleTurn(makeRequest({ text: 'ayam crispy tidak jadi' }));
+
+    expect(tanya.patchSession).toHaveBeenCalledWith(
+      sessionId,
+      expect.objectContaining({
+        pending_clarification: {
+          route: 'remove_item',
+          options: [
+            { order_item_id: orderItemId, label: 'biasa' },
+            { order_item_id: pedasItemId, label: 'pedas' },
+          ],
+          quantity: null,
+          modifier_notes: null,
+        },
+      }),
+    );
+
+    // Giliran 2: "biasa" bukan menu dan bukan intent, tapi tetap harus mengena.
+    const jawab = createService(
+      makeContext({
+        pending_clarification: {
+          route: 'remove_item',
+          options: [
+            { order_item_id: orderItemId, label: 'biasa' },
+            { order_item_id: pedasItemId, label: 'pedas' },
+          ],
+          quantity: null,
+          modifier_notes: null,
+        },
+      }),
+      duaBaris,
+    );
+    jawab.predict.mockResolvedValue(makePrediction('other', []));
+
+    const result = await jawab.service.handleTurn(
+      makeRequest({ text: 'Biasa.', requestId: '88888888-8888-4888-8888-888888888888' }),
+    );
+
+    expect(jawab.execute).toHaveBeenCalledWith(
+      'remove_item',
+      { requestId: '88888888-8888-4888-8888-888888888888', orderItemId },
+      { ...context, requestId: '88888888-8888-4888-8888-888888888888' },
+    );
+    expect(result.needsClarification).toBe(false);
+    expect(jawab.patchSession).toHaveBeenCalledWith(
+      sessionId,
+      expect.objectContaining({ pending_clarification: null }),
+    );
+  });
+
+  it('leaves the pending question alone when the answer names neither option', async () => {
+    const pedasItemId = '77777777-7777-4777-8777-777777777777';
+    const kit = createService(
+      makeContext({
+        pending_clarification: {
+          route: 'remove_item',
+          options: [
+            { order_item_id: orderItemId, label: 'biasa' },
+            { order_item_id: pedasItemId, label: 'pedas' },
+          ],
+          quantity: null,
+          modifier_notes: null,
+        },
+      }),
+    );
+    kit.predict.mockResolvedValue(makePrediction('add_order', [
+      makeSlot('menu', 'Ayam Crispy', { display_number: 1 }),
+      makeSlot('quantity', 2),
+    ]));
+
+    await kit.service.handleTurn(makeRequest({ text: 'dua ayam crispy' }));
+
+    expect(kit.execute).toHaveBeenCalledWith(
+      'add_items', { requestId, items: [{ menuItemId, quantity: 2 }] }, context,
+    );
+  });
+
+  it('reopens an order that is awaiting confirmation so it can still be edited', async () => {
+    const kit = createService(makeContext({ phase: 'awaiting_confirmation' }));
+    const reopenForEditing = jest.fn().mockResolvedValue(undefined);
+    (kit.service as unknown as { orderActions: { reopenForEditing: jest.Mock } }).orderActions = {
+      reopenForEditing,
+    };
+    kit.predict.mockResolvedValue(makePrediction('remove_item', [
+      makeSlot('menu', 'Ayam Crispy', { display_number: 1 }),
+    ]));
+
+    const result = await kit.service.handleTurn(makeRequest({ text: 'ayam crispy tidak jadi' }));
+
+    expect(reopenForEditing).toHaveBeenCalledWith(order.id);
+    expect(kit.execute).toHaveBeenCalledWith(
+      'remove_item', { requestId, orderItemId }, context,
+    );
+    expect(result.needsClarification).toBe(false);
+  });
+
+  it('removes the right line when the spoken variant picks one of them', async () => {
+    const pedasItemId = '77777777-7777-4777-8777-777777777777';
+    const duaBaris: OrderSummary = {
+      ...order,
+      items: [
+        order.items[0],
+        {
+          ...order.items[0],
+          id: pedasItemId,
+          quantity: 1,
+          modifierNotes: 'pedas',
+          lineTotalRupiah: 18_000,
+        },
+      ],
+    };
+    const kit = createService(makeContext(), duaBaris);
+    kit.predict.mockResolvedValue(makePrediction('remove_item', [
+      makeSlot('menu', 'Ayam Crispy', { display_number: 1, start: 0, end: 2 }),
+      makeSlot('variant', 'pedas', { start: 2, end: 3 }),
+    ]));
+
+    await kit.service.handleTurn(makeRequest({ text: 'ayam crispy pedas tidak jadi' }));
+
+    expect(kit.execute).toHaveBeenCalledWith(
+      'remove_item', { requestId, orderItemId: pedasItemId }, context,
+    );
+  });
 });

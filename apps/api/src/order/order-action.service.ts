@@ -166,6 +166,18 @@ export class OrderActionService {
     });
   }
 
+  /**
+   * Buka kembali order yang sudah menunggu konfirmasi supaya bisa diubah lagi.
+   *
+   * Pelanggan paling sering menyadari kesalahan justru saat membaca ringkasan.
+   * Tanpa ini satu-satunya jalan keluar adalah membatalkan seluruh pesanan.
+   * Aman dipanggil berulang: kalau statusnya bukan awaiting_confirmation,
+   * tidak ada yang dikerjakan.
+   */
+  async reopenForEditing(orderId: string): Promise<void> {
+    await this.walkBackToDraft(orderId);
+  }
+
   async addItems(context: OrderActionContext, input: AddItemsInput): Promise<OrderSummary> {
     try {
       const summary = await this.prisma.$transaction(

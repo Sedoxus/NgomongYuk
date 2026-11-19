@@ -28,6 +28,24 @@ export const RecentTurnSchema = z.strictObject({
 });
 export type RecentTurn = z.infer<typeof RecentTurnSchema>;
 
+/**
+ * Pertanyaan pilihan yang sedang menggantung ("biasa atau pedas?").
+ *
+ * Satu menu bisa punya beberapa baris struk kalau catatannya berbeda, sehingga
+ * perintah ubah/hapus jadi ambigu. Sistem menanyakan pilihannya, lalu jawaban
+ * pelanggan pada giliran berikutnya dicocokkan ke sini — tanpa ingatan ini,
+ * pertanyaannya tidak pernah bisa dijawab.
+ */
+export const PendingClarificationSchema = z.strictObject({
+  route: z.enum(['remove_item', 'update_quantity', 'update_note']),
+  options: z
+    .array(z.strictObject({ order_item_id: uuid, label: z.string().min(1) }))
+    .min(2),
+  quantity: z.number().int().min(1).nullable(),
+  modifier_notes: z.string().min(1).nullable(),
+});
+export type PendingClarification = z.infer<typeof PendingClarificationSchema>;
+
 /** Redis holds conversation pointers and context, never a second copy of the cart. */
 export const RedisSessionContextSchema = z.strictObject({
   schema_version: z.literal(1),
@@ -36,6 +54,9 @@ export const RedisSessionContextSchema = z.strictObject({
   last_recommendations: z.array(SessionRecommendationSchema),
   last_mentioned_item_id: uuid.nullable(),
   pending_action: PendingSessionActionSchema.nullable(),
+  // Opsional supaya sesi yang sudah tersimpan di Redis sebelum field ini ada
+  // tetap bisa dibaca tanpa migrasi.
+  pending_clarification: PendingClarificationSchema.nullable().optional(),
   recent_turns: z.array(RecentTurnSchema),
   last_processed_request_id: uuid.nullable(),
   draft_version: z.number().int().min(1).nullable(),
