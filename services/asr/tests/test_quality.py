@@ -14,8 +14,8 @@ from app.quality import (
 def test_menu_terms_dibaca_dari_katalog() -> None:
     terms = menu_terms()
     assert "Ayam Crispy" in terms
-    # Alias ikut terbawa: pelanggan jarang menyebut nama resmi.
-    assert "krispi" in terms
+    # Varian ikut terbawa: "pedas", "tanpa es", dll.
+    assert "pedas" in terms
 
 
 def test_prompt_menyebut_nama_menu() -> None:

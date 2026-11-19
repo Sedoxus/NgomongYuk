@@ -55,4 +55,9 @@ next-env.d.ts
 docs/superhero/*
 !docs/superhero/MVP_TASK_PLAN.md
 .vscode
+
+# ASR audio recordings for evaluation
+services/asr/scripts/recordings/
+
+# Cadangan lokal (model, dataset, dokumen) sebelum perubahan besar
 *.bak

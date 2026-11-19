@@ -44,7 +44,7 @@ def menu_terms(path: str = str(MENU_PATH)) -> tuple[str, ...]:
     terms: list[str] = []
     for item in data.get("items", []):
         terms.append(item["name"])
-        terms.extend(item.get("aliases", []))
+        # terms.extend(item.get("aliases", [])) #command biar prompt nya ga bkin bingung model untuk transcribe suara 
         terms.extend(item.get("variants", []))
     return tuple(dict.fromkeys(terms))  # buang duplikat, pertahankan urutan
 
