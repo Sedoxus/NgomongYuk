@@ -16,19 +16,38 @@ Model dimuat dari folder hasil `training/src/export.py`:
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from rapidfuzz import fuzz, process
 
 from .labels import validate_model_labels
 from .menu import Menu
-from .normalize import normalize, parse_quantity, tokenize
+from .normalize import normalize, parse_quantity, strip_clitic, tokenize
 from .rules import REF_PHRASES
 
 #: Di bawah ini hasilnya ditandai perlu dikonfirmasi ulang ke pelanggan.
 CONFIDENCE_THRESHOLD = 0.75
 #: Ambang kemiripan saat menautkan teks slot ke item menu (0-100).
 MENU_LINK_THRESHOLD = 70
+
+#: Satu huruf atau angka di mana pun dalam span.
+_CONTENT_RE = re.compile(r"[^\W_]", re.UNICODE)
+
+
+def has_content(span: str) -> bool:
+    """False untuk span yang isinya hanya tanda baca, seperti "." atau ",".
+
+    Whisper menutup hampir setiap ucapan dengan titik, sementara template data
+    latih tidak pernah memuatnya. Token itu jadi token yang belum pernah dilihat
+    model saat dilatih, jadi tag yang diberikan untuknya praktis tebakan: kadang
+    `B-menu` (memicu low_link lalu membatalkan ucapan), kadang `B-quantity`
+    (lolos pemeriksaan lalu merusak jumlah di backend), kadang diabaikan.
+
+    Span seperti itu dibuang sebelum ditautkan, bukan ditautkan lalu diberi skor
+    rendah, supaya tidak ada jejaknya sama sekali di hasil parse.
+    """
+    return bool(_CONTENT_RE.search(span))
 
 
 class ModelParser:
@@ -116,9 +135,24 @@ class ModelParser:
     # ----- pasca-proses --------------------------------------------------------
 
     def _link_menu(self, text: str):
-        """Cocokkan teks slot menu ke item di katalog."""
+        """Cocokkan teks slot menu ke item di katalog.
+
+        Percobaan kedua tanpa klitik "-nya" hanya dijalankan kalau percobaan
+        pertama lemah, dan hasilnya hanya dipakai kalau lebih baik. Jadi tautan
+        yang sudah persis tidak pernah tergeser, dan ambangnya tidak diturunkan.
+        """
+        item, score = self._cocokkan(normalize(text))
+        if score < 0.9:
+            tanpa_klitik = strip_clitic(normalize(text))
+            if tanpa_klitik != normalize(text):
+                item_lain, score_lain = self._cocokkan(tanpa_klitik)
+                if score_lain > score:
+                    return item_lain, score_lain
+        return item, score
+
+    def _cocokkan(self, text: str):
         match = process.extractOne(
-            normalize(text),
+            text,
             [s for s, _ in self._surfaces],
             scorer=fuzz.ratio,
             score_cutoff=MENU_LINK_THRESHOLD,
@@ -176,20 +210,21 @@ class ModelParser:
             )
             if closing and kind is not None and start is not None:
                 span_text = " ".join(words[start:i])
-                value, item, score = self._slot_value(kind, span_text)
-                if kind == "menu" and score < 0.9:
-                    low_link = True
-                slots.append(
-                    {
-                        "type": kind,
-                        "value": value,
-                        "score": round(score, 3),
-                        "start": start,
-                        "end": i,
-                        "menu_item_id": item.id if item and hasattr(item, "id") else None,
-                        "display_number": item.display_number if item else None,
-                    }
-                )
+                if has_content(span_text):
+                    value, item, score = self._slot_value(kind, span_text)
+                    if kind == "menu" and score < 0.9:
+                        low_link = True
+                    slots.append(
+                        {
+                            "type": kind,
+                            "value": value,
+                            "score": round(score, 3),
+                            "start": start,
+                            "end": i,
+                            "menu_item_id": item.id if item and hasattr(item, "id") else None,
+                            "display_number": item.display_number if item else None,
+                        }
+                    )
                 start, kind = None, None
             if tag.startswith("B-"):
                 start, kind = i, tag[2:]

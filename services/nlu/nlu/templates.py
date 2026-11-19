@@ -25,7 +25,18 @@ LEADS: tuple[str, ...] = (
     "tambah",
 )
 
-TAILS: tuple[str, ...] = ("", "", "", "ya", "dong", "aja", "ya mbak", "ya mas")
+TAILS: tuple[str, ...] = (
+    "",
+    "",
+    "",
+    "ya",
+    "dong",
+    "aja",
+    "deh",
+    "sih",
+    "ya mbak",
+    "ya mas",
+)
 
 POLITE: tuple[str, ...] = ("", "", "tolong", "permisi")
 
@@ -108,6 +119,15 @@ TEMPLATES: dict[str, tuple[str, ...]] = {
         "{filler} {lead} {qty} {menu}",
         "tambahin {qty} {menu} {tail}",
         "sekalian {qty} {menu}",
+        # Klitik "-nya" saat memesan baru. Sebelum ini "-nya" hanya pernah muncul
+        # pada intent koreksi, sehingga model membaca "burgernya dua" sebagai
+        # update_quantity dengan keyakinan 99,6% — pesanan baru tidak pernah masuk.
+        "{menu} nya {qty}",
+        "{menu} nya {qty} {tail}",
+        "{lead} {menu} nya {qty}",
+        "{lead} {menu} nya {qty} {tail}",
+        "{menu} nya {qty} {variant}",
+        "{qty} {menu} nya {tail}",
     ),
     "remove_item": (
         "hapus {menu}",

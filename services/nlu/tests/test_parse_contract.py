@@ -156,6 +156,83 @@ def test_model_parser_returns_the_same_response_shape_as_rules() -> None:
     }
 
 
+def _stub_model_parser(tags):
+    """ModelParser tanpa bobot: tag-nya ditentukan tes, penautan slot asli."""
+    from nlu.model_parser import ModelParser
+
+    parser = ModelParser.__new__(ModelParser)
+    parser.menu = load_menu()
+    parser._surfaces = [
+        (surface.lower(), item)
+        for item in parser.menu
+        for surface in item.surface_forms
+    ]
+    parser._predict = lambda words: ("add_order", 0.99, tags)
+    return parser
+
+
+@pytest.mark.parametrize("tag_untuk_titik", ["B-menu", "B-quantity"])
+def test_model_parser_drops_a_slot_that_is_only_punctuation(tag_untuk_titik) -> None:
+    """Titik dari Whisper tidak boleh jadi slot, ditandai apa pun oleh model.
+
+    Sebagai `B-menu` ia memicu low_link lalu membatalkan ucapan yang pemahamannya
+    sudah benar; sebagai `B-quantity` ia lolos pemeriksaan lalu merusak jumlah.
+    """
+    parser = _stub_model_parser(["B-menu", "I-menu", "B-quantity", tag_untuk_titik])
+
+    hasil = parser.parse("Air Mineral 5.")
+
+    assert [(slot["type"], slot["value"]) for slot in hasil["slots"]] == [
+        ("menu", "Air Mineral"),
+        ("quantity", 5),
+    ]
+    assert hasil["needs_review"] is False
+
+
+@pytest.mark.parametrize(
+    "ucapan, tags, menu",
+    [
+        ("Burgernya dua", ["B-menu", "O"], "Cheeseburger"),
+        (
+            "Es tehnya jadi tiga",
+            ["B-menu", "I-menu", "O", "O"],
+            "Es Teh Manis",
+        ),
+        ("Air Mineralnya lima", ["B-menu", "I-menu", "O"], "Air Mineral"),
+    ],
+)
+def test_model_parser_links_a_menu_that_carries_the_nya_clitic(
+    ucapan, tags, menu
+) -> None:
+    """"-nya" lazim dalam pemesanan lisan dan tidak boleh membatalkan ucapan."""
+    parser = _stub_model_parser(tags)
+
+    hasil = parser.parse(ucapan)
+
+    tertaut = [slot for slot in hasil["slots"] if slot["type"] == "menu"]
+    assert [slot["value"] for slot in tertaut] == [menu]
+    assert hasil["needs_review"] is False
+
+
+def test_model_parser_keeps_a_whole_word_that_merely_ends_in_nya() -> None:
+    """Pemotongan klitik tidak boleh memakan kata utuh seperti "punya"."""
+    from nlu.normalize import strip_clitic
+
+    assert strip_clitic("punya") == "punya"
+    assert strip_clitic("hanya") == "hanya"
+    assert strip_clitic("burgernya") == "burger"
+    assert strip_clitic("es tehnya") == "es teh"
+
+
+def test_model_parser_still_flags_a_menu_it_could_not_link() -> None:
+    """Penjaga low_link tetap hidup untuk slot yang benar-benar berisi."""
+    parser = _stub_model_parser(["B-menu", "I-menu"])
+
+    hasil = parser.parse("rendang padang")
+
+    assert hasil["needs_review"] is True
+
+
 def test_model_parser_rejects_legacy_labels_before_loading_model_weights(
     tmp_path,
 ) -> None:

@@ -5,3 +5,6 @@ __pycache__/
 *.pyc
 .venv/
 wandb/
+
+base-indobert/
+data.bak/
