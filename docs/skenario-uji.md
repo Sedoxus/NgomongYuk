@@ -1,147 +1,180 @@
-# Skenario Uji — kenapa pesanan tidak masuk
+# Skenario Uji Suara
 
-Dipakai lewat kotak **"Input uji untuk development"** di `/order`, atau diucapkan
-kalau mikrofon sudah hidup. Semua hasil "nyatanya" di bawah sudah diverifikasi
-langsung ke layanan yang sedang berjalan, bukan dugaan.
+Diperbarui 21 November 2026, setelah perbaikan NLU, training ulang, dan tiga
+perbaikan backend.
 
-Katalog yang aktif hanya **5 item**: Ayam Crispy (1), Es Teh Manis (2),
-Paket Nasi Ayam (7), Cheeseburger (9), Air Mineral (16).
+Dipakai lewat mikrofon di `/order`, atau diketik di kotak **"Input uji untuk
+development"** kalau ingin memisahkan kesalahan ASR dari kesalahan pemahaman.
 
----
+Semua hasil di bawah **sudah diverifikasi** ke layanan yang sedang berjalan,
+lewat API sungguhan, bukan dugaan.
 
-## A. Titik di akhir kalimat
-
-Pasangan ini satu-satunya yang berbeda hanya pada tanda titik. Ketik keduanya
-berurutan di sesi yang berbeda.
-
-**A1.** `Ayam Crispy 5`
-
-> Seharusnya: 5 × Ayam Crispy masuk.
-> Nyatanya: **benar.** intent `add_order` 99,8%, `needs_review: false`.
-
-**A2.** `Ayam Crispy 5.`
-
-> Seharusnya: sama persis seperti A1.
-> Nyatanya: **ditolak, diminta mengulang.** Slot tambahan `menu: "."` skornya
-> 0,0, memicu `low_link`, lalu seluruh ucapan ditandai `needs_review: true`.
-
-Satu titik membatalkan ucapan yang pemahamannya 100% benar. Whisper memasang
-titik di hampir setiap ucapan, jadi lewat suara yang kena adalah A2, bukan A1.
-
-Sebabnya: [`model_parser.py:180`](../services/nlu/nlu/model_parser.py#L180) dan
-[`assistant.service.ts:121`](../apps/api/src/assistant/assistant.service.ts#L121).
+Katalog aktif 5 item: **Ayam Crispy**, **Es Teh Manis**, **Paket Nasi Ayam**,
+**Cheeseburger**, **Air Mineral**.
 
 ---
 
-## B. Dua item dalam satu ucapan
+# Bagian 1 — yang sekarang harus berhasil
 
-**B1.** `Mau pesan dua ayam crispy pedas sama satu es teh manis`
+Ucapkan apa adanya. Titik dari Whisper, akhiran "-nya", dan partikel "deh"
+tidak lagi jadi masalah.
 
-> Seharusnya: 2 × Ayam Crispy (pedas) **dan** 1 × Es Teh Manis.
-> Nyatanya: **hanya 2 × Ayam Crispy.** Es Teh Manis hilang tanpa pemberitahuan,
-> dan sistem menjawab *"Oke, sudah ditambahkan."*
+## A. Pesanan dasar
 
-NLU-nya sendiri sempurna, kelima slot benar semua:
-
-```
-quantity 2 | menu Ayam Crispy | variant pedas | quantity 1 | menu Es Teh Manis
-needs_review: false
-```
-
-Yang membuang slot kedua adalah backend:
-[`assistant.service.ts:463`](../apps/api/src/assistant/assistant.service.ts#L463)
-memakai `.find()`, bukan `.filter()`, jadi hanya slot pertama tiap tipe yang
-terbaca. Ini **bukan** bug yang bisa ditambal dengan ambang; selama masih
-`find()`, dua item dalam satu ucapan mustahil.
-
-Ini yang paling berbahaya buat demo: pelanggan dengar "sudah ditambahkan",
-padahal minumannya tidak pernah masuk.
-
----
-
-## C. Alias yang skornya tanggung
-
-**C1.** Pesan dulu `Es teh manis satu`, lalu ketik `Es tehnya jadi tiga`
-
-> Seharusnya: jumlahnya jadi 3.
-> Nyatanya: **diminta mengulang.** Slot `menu: Es Teh Manis` skornya **0,80**,
-> di bawah ambang 0,9, jadi `needs_review: true`.
-
-Tidak ada tanda baca di sini. Ini murni ambang fuzzy yang terlalu ketat: "es
-tehnya" cocok ke "Es Teh Manis" dengan keyakinan 80%, dan 80% dianggap gagal.
-
-**C2.** Ulangi dengan `Es teh manis jadi tiga` (nama penuh, tanpa akhiran -nya)
-
-> Dugaan: skor 1,0 dan berhasil. Ini pembanding untuk membuktikan bahwa yang
-> membedakan cuma skor alias, bukan intentnya.
-
----
-
-## D. Ralat diri di tengah kalimat
-
-**D1.** `Air mineral 5, eh nggak jadi, air mineralnya 3 aja`
-
-> Seharusnya: satu baris Air Mineral berisi 3.
-> Nyatanya: **ditolak.** Dua sebab sekaligus — koma ditandai `menu: ","`
-> skor 0,0, dan "air mineralnya" yang kedua skornya 0,88.
-
-**D2.** `Air mineral 5` lalu di ucapan terpisah `Air mineral jadi 3`
-
-> Dugaan: berhasil. Kalau benar, berarti masalahnya memang ralat dalam satu
-> ucapan, bukan `update_quantity`-nya.
-
----
-
-## E. Ubah jumlah untuk item yang belum dipesan
-
-**E1.** Di sesi baru, tanpa memesan apa pun dulu: `Es teh manis jadi tiga`
-
-> Seharusnya: minimal dibalas "Es tehnya belum ada di pesanan".
-> Dugaan: **tidak terjadi apa-apa.**
-> [`assistant.service.ts:324`](../apps/api/src/assistant/assistant.service.ts#L324)
-> menolak kalau baris pesanan yang cocok bukan tepat satu, lalu jatuh ke
-> klarifikasi umum.
-
-Pelanggan merasa sudah memesan dan akan mengulang terus.
-
----
-
-## F. Banyak perintah sekaligus
-
-**F1.** `Burger biasanya, 5, 3, pedes, 2 ga, pedesnya ga jadi, satunya juga pedes lagi deh`
-
-> Dugaan: `needs_review`, keyakinan rendah.
-
-Ini **batas rancangan, bukan bug**. Kontrak NLU memberi satu intent per ucapan,
-sementara kalimat ini berisi tiga perintah. Model yang melaporkan dirinya
-bingung justru perilaku yang benar, dan layak ditulis begitu di Bab 7.
-
----
-
-## G. Pembanding sehat
-
-Supaya laporan punya sisi yang berhasil, bukan daftar kegagalan saja.
-
-| Ucapan | Dugaan |
+| Ucapkan | Struk |
 |---|---|
-| `Saya mau pesan ayam crispy` | 1 × Ayam Crispy masuk |
-| `Ayam krispi dua` | alias + angka kata, 2 × Ayam Crispy |
-| `Dua paket nasi ayam` | 2 × Paket Nasi Ayam |
-| `Burger satu` | 1 × Cheeseburger lewat alias "burger" |
-| `Menunya apa aja?` | daftar menu dibacakan |
+| `Ayam Crispy lima` | 5× Ayam Crispy |
+| `Es Teh Manis satu` | + 1× Es Teh Manis |
+| `Saya mau pesan dua ayam crispy` | 2× Ayam Crispy |
+| `Dua paket nasi ayam` | 2× Paket Nasi Ayam |
+| `Burger satu` | 1× Cheeseburger (lewat alias) |
+
+## B. Akhiran "-nya" dan partikel
+
+Dulu semuanya ditolak. Dua sebab: skor kemiripan turun, dan model membaca
+"-nya" sebagai tanda koreksi.
+
+| Ucapkan | Struk |
+|---|---|
+| `Burgernya dua deh` | 2× Cheeseburger |
+| `Ayam Crispynya tiga` | 3× Ayam Crispy |
+| `Air Mineralnya satu sih` | 1× Air Mineral |
+
+Perhatikan bedanya dengan kelompok D: **"-nya" + jumlah** berarti pesan baru,
+**"-nya" + "jadi"** berarti koreksi. Sistem sekarang membedakan keduanya.
+
+## C. Dua menu dalam satu kalimat
+
+| Ucapkan | Struk |
+|---|---|
+| `Mau pesan dua ayam crispy pedas sama satu es teh manis` | 2× Ayam Crispy [pedas] **dan** 1× Es Teh Manis |
+
+Dulu es tehnya hilang diam-diam sementara sistem tetap menjawab "sudah
+ditambahkan". Perhatikan juga "pedas" menempel ke ayam, bukan ke es teh.
+
+## D. Koreksi dan hapus
+
+Pesan dulu, baru koreksi.
+
+| Urutan | Hasil |
+|---|---|
+| `Es Teh Manis satu` | 1× Es Teh Manis |
+| `Es tehnya jadi tiga` | 3× Es Teh Manis |
+| `Es teh manis tidak jadi` | struk kosong |
+
+## E. Satu menu, dua baris — sistem bertanya lalu mendengar jawabannya
+
+Ini yang paling menarik untuk didemokan.
+
+| Urutan | Hasil |
+|---|---|
+| `Ayam Crispy dua` | 2× Ayam Crispy |
+| `Ayam Crispy pedas satu` | 2× Ayam Crispy, 1× Ayam Crispy [pedas] |
+| `Ayam Crispy tidak jadi` | **"Ayam Crispy di pesananmu ada 2 macam: biasa atau pedas. Yang mana?"** |
+| `Biasa` | baris biasa terhapus, sisa 1× Ayam Crispy [pedas] |
+
+Jawaban "biasa" bukan nama menu dan bukan intent, jadi NLU tidak bisa
+memahaminya sendiri. Yang bekerja di sini adalah ingatan percakapan.
+
+Coba juga jalan pintasnya: sebut variannya langsung, `Ayam Crispy pedas tidak
+jadi`, tanpa menunggu ditanya.
+
+## F. Mengubah pesanan saat sudah di layar konfirmasi
+
+Dulu semua perubahan di fase ini ditolak dengan "Maaf, aku belum yakin", dan
+satu-satunya jalan keluar adalah membatalkan seluruh pesanan.
+
+| Urutan | Hasil |
+|---|---|
+| `Ayam Crispy dua` | 2× Ayam Crispy |
+| `Udah itu aja` | pindah ke tahap **Konfirmasi** |
+| `Ayam Crispy tidak jadi` | terhapus, dan otomatis kembali ke tahap Pesan |
+| `Air Mineralnya dua` | 2× Air Mineral |
+| `Udah itu aja` | kembali ke Konfirmasi |
+
+## G. Menu dan percakapan lain
+
+| Ucapkan | Harapan |
+|---|---|
+| `Menunya apa aja` | daftar menu dibacakan |
+| `Enaknya pesan apa ya` | rekomendasi |
+| `Pesanan saya apa aja` | ringkasan struk |
+| `Iya, kirim` (saat Konfirmasi) | pesanan masuk ke layar dapur |
 
 ---
 
-## Cara mencatat hasilnya
+# Bagian 2 — yang masih gagal
 
-Untuk tiap skenario catat empat hal, karena keempatnya yang nanti dipakai di
-Bab 6 dan Bab 7:
+Ini **sengaja** dicantumkan. Catat kalau muncul, karena ketiganya perlu masuk
+Bab 7 sebagai keterbatasan yang diketahui, bukan disembunyikan.
 
-1. kalimat persisnya
-2. isi panel **"Yang kami pahami"** (intent, keyakinan, daftar slot)
-3. apa yang benar-benar masuk ke struk
-4. kalimat balasan sistem
+## H. Angka yang salah dengar
 
-Yang paling penting dicatat adalah kasus **B1**: pemahaman benar, balasan
-terdengar sukses, isi pesanan salah. Kegagalan diam seperti ini tidak akan
-tertangkap WER sama sekali.
+Ucapkan: `Ayam Crispy jadi tujuh`
+
+Whisper sering memakan huruf h dan menulis **"tuju"**. Kata itu tidak ada di
+tabel angka, jadi:
+
+```
+intent update_quantity 1.00  needs_review: false
+  menu     'Ayam Crispy'  1.00
+  quantity 'tuju'         0.50   ← bukan angka
+```
+
+Pemahamannya benar, tapi jumlahnya tidak pernah terbaca, dan perintahnya
+dibatalkan. Hal yang sama terjadi pada **"lima" → "rima"**.
+
+Penyebabnya di ASR, bukan NLU: `initial_prompt` berisi nama menu tapi **tidak
+berisi satu angka pun**, jadi Whisper dibantu mengenali "Ayam Crispy" tetapi
+dibiarkan menebak "tujuh".
+
+## I. Menu di luar 5 item
+
+Ucapkan: `Coca-Cola dua`
+
+```
+intent add_order 0.82  needs_review: TRUE
+  menu     'coca - cola'  0.00   ← tidak ada di katalog
+  quantity 2              1.00
+```
+
+Database hanya berisi 5 dari 16 item. Sebelas menu lainnya — Coca-Cola, French
+Fries, Chicken Nugget, dan seterusnya — tidak akan pernah dikenali. Perlu seed
+ulang database.
+
+## J. Dua perintah dalam satu kalimat
+
+Ucapkan: `Burger lima, eh tiga aja`
+
+```
+intent update_quantity 0.99  needs_review: false
+  menu     'Cheeseburger'  1.00
+  quantity 5               1.00
+  quantity 3               1.00
+```
+
+Dua jumlah terbaca, tapi backend hanya memakai yang pertama — dan burgernya
+belum ada di struk, jadi perintahnya batal. Ini **batas rancangan**: kontrak
+NLU memberi satu intent per ucapan, sementara kalimat ini berisi dua perintah
+berurutan.
+
+## K. Mikrofon tidak berhenti
+
+Dari `/order`, pindah ke **Menu Board** atau **Kitchen** selagi mikrofon
+menyala. Lampu mikrofon di tab browser tetap hidup — `MediaStream` dan
+`AudioContext` tidak pernah dilepas.
+
+---
+
+# Cara mencatat
+
+Untuk tiap kasus yang gagal, catat empat hal:
+
+1. kalimat yang kamu ucapkan
+2. transkrip yang muncul di layar (teks abu-abu dan teks putih besar)
+3. isi panel pemahaman: intent, keyakinan, daftar slot
+4. isi struk sesudahnya, dan kalimat balasan sistem
+
+Nomor 2 yang paling sering terlewat, padahal itu yang memisahkan **salah
+dengar** dari **salah paham** — dan perbedaan itulah yang menentukan apakah
+angka WER nanti bercerita jujur atau menyesatkan.
