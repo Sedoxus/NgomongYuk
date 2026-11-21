@@ -12,6 +12,30 @@ from pathlib import Path
 
 MENU_PATH = Path(__file__).resolve().parents[2] / "nlu" / "data" / "menu.json"
 
+#: Kosakata non-menu yang ikut dimasukkan ke prompt.
+#:
+#: Prompt sebelumnya hanya berisi nama menu, dan hasilnya terlihat jelas saat
+#: diuji suara: nama produk tidak pernah salah, tetapi justru kata paling
+#: sederhana yang hancur — "tujuh" jadi "tuju", "lima" jadi "rima", "iya" jadi
+#: "ia". Whisper dibantu mengenali "Ayam Crispy" tapi dibiarkan menebak angka,
+#: padahal angka yang menentukan isi struk dan "iya" yang mengirim pesanan.
+ORDER_VOCAB: tuple[str, ...] = (
+    "satu",
+    "dua",
+    "tiga",
+    "empat",
+    "lima",
+    "enam",
+    "tujuh",
+    "delapan",
+    "sembilan",
+    "sepuluh",
+    "iya",
+    "kirim",
+    "tidak jadi",
+    "batal",
+)
+
 #: Frasa yang rutin dikeluarkan Whisper saat diberi audio hening. Berasal dari
 #: subtitle YouTube di data latihnya, bukan dari suara pelanggan.
 HALLUCINATIONS: frozenset[str] = frozenset(
@@ -62,7 +86,13 @@ def initial_prompt() -> str | None:
     terms = menu_terms()
     if not terms:
         return None
-    return "Pesanan drive-thru. Menu: " + ", ".join(terms) + "."
+    return (
+        "Pesanan drive-thru. Menu: "
+        + ", ".join(terms)
+        + ". Jumlah: "
+        + ", ".join(ORDER_VOCAB)
+        + "."
+    )
 
 
 def is_hallucination(text: str) -> bool:
