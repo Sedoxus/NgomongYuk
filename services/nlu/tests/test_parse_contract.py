@@ -214,6 +214,27 @@ def test_model_parser_links_a_menu_that_carries_the_nya_clitic(
     assert hasil["needs_review"] is False
 
 
+@pytest.mark.parametrize("ucapan", ["Ia kirim.", "ia kirim", "Iya, kirim."])
+def test_a_mishead_confirmation_still_reaches_confirm_order(ucapan) -> None:
+    """"iya" yang kehilangan huruf tidak boleh berubah jadi perintah lain.
+
+    Sebelum pemulihan ini "ia kirim" terbaca order_summary, dan tanpa tanda baca
+    malah cancel_order 0,70 — satu salah dengar nyaris membatalkan pesanan.
+    """
+    from nlu.normalize import normalize
+
+    assert "iya" in normalize(ucapan)
+    assert " ia " not in f" {normalize(ucapan)} "
+
+
+def test_confusion_recovery_leaves_unrelated_words_alone() -> None:
+    """Penggantian hanya pada kata utuh, bukan potongan kata lain."""
+    from nlu.normalize import normalize
+
+    assert normalize("dia mau siap") == "dia mau siap"
+    assert normalize("Ayam Crispy dua") == "ayam crispy dua"
+
+
 def test_model_parser_keeps_a_whole_word_that_merely_ends_in_nya() -> None:
     """Pemotongan klitik tidak boleh memakan kata utuh seperti "punya"."""
     from nlu.normalize import strip_clitic
