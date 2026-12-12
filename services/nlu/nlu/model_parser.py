@@ -27,7 +27,7 @@ from .normalize import normalize, parse_quantity, strip_clitic, tokenize
 from .rules import REF_PHRASES
 
 #: Di bawah ini hasilnya ditandai perlu dikonfirmasi ulang ke pelanggan.
-CONFIDENCE_THRESHOLD = 0.75
+CONFIDENCE_THRESHOLD = 0.55
 #: Ambang kemiripan saat menautkan teks slot ke item menu (0-100).
 MENU_LINK_THRESHOLD = 70
 
@@ -184,7 +184,7 @@ class ModelParser:
 
     def parse(self, text: str) -> dict:
         normalized = normalize(text)
-        words = tokenize(normalized)
+        words = [w for w in tokenize(normalized) if has_content(w)]
         if not words:
             return {
                 "text": text,

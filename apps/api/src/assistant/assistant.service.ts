@@ -38,7 +38,7 @@ import {
 
 // Ambang keyakinan NLU. Di bawah ini sistem tidak berani mengeksekusi tool;
 // ia minta klarifikasi daripada menebak maksud customer.
-const MIN_CONFIDENCE = 0.7;
+const MIN_CONFIDENCE = 0.55;
 
 // Slot yang ikut menyusun satu baris pesanan, dibaca menurut urutan token.
 const RELEVANT_ITEM_SLOTS = new Set<NluSlot['type']>([
@@ -50,19 +50,6 @@ const RELEVANT_ITEM_SLOTS = new Set<NluSlot['type']>([
 
 // Satu menu beserta jumlah dan variannya, hasil pemasangan slot per ucapan.
 type ParsedItem = { menuSlot: NluSlot; quantity?: number; variant?: string };
-
-
-function isDoneAddingUtterance(text: string): boolean {
-  const normalized = text
-    .toLocaleLowerCase('id-ID')
-    .replace(/[.,!?;:]/g, ' ')
-    .trim()
-    .replace(/\s+/g, ' ');
-  return (
-    normalized === 'cukup' ||
-    /^(?:(?:udah|sudah)\s+)?(?:itu|segitu)(?:\s+(?:aja|saja))?$/.test(normalized)
-  );
-}
 
 // Kamus penerjemah: status order di DB -> phase yang ditampilkan ke customer.
 // (3 status dapur submitted/preparing/ready semuanya tampil sebagai 'submitted'
@@ -160,7 +147,7 @@ export class AssistantService {
       };
     }
 
-    // 6) Guard keyakinan: kalau NLU ragu (< 0.7) atau menandai perlu dicek,
+    // 6) Guard keyakinan: kalau NLU ragu (< 0.55) atau menandai perlu dicek,
     //    jangan eksekusi apa pun -> minta customer perjelas.
     if (prediction.confidence < MIN_CONFIDENCE || prediction.needs_review) {
       responseText = clarificationResponse();
@@ -168,11 +155,7 @@ export class AssistantService {
     } else {
       // 7) Terjemahkan intent NLU jadi route (mis. add_order -> add_items).
       let route = routeIntent(prediction.intent);
-      if (
-        route === 'confirm_order' &&
-        savedContext.phase === 'collecting' &&
-        isDoneAddingUtterance(input.text)
-      ) {
+      if (route === 'confirm_order' && savedContext.phase === 'collecting') {
         route = 'prepare_summary';
       }
 

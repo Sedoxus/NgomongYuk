@@ -61,3 +61,11 @@ services/asr/scripts/recordings/
 
 # Cadangan lokal (model, dataset, dokumen) sebelum perubahan besar
 *.bak
+
+# Model NLU terlatih (ukuran ~475 MB, jangan di-commit)
+*.pt
+*.bin
+*.safetensors
+artifacts/
+**/model/
+services/nlu/model/

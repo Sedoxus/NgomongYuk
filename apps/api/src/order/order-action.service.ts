@@ -26,6 +26,7 @@ type OrderActionContext = {
   sessionId: string;
 };
 type TransactionClient = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
+const TX_OPTIONS = { timeout: 15000, maxWait: 10000 } as const;
 
 /**
  * Maps a persisted order status to the public assistant phase. Used when
@@ -364,7 +365,7 @@ export class OrderActionService {
           },
         });
         return mapOrderToSummary(updatedOrder);
-      });
+      }, TX_OPTIONS);
       await this.syncSessionAfterMutation(context, summary, input.requestId);
       return summary;
     } catch (error) {
@@ -426,7 +427,7 @@ export class OrderActionService {
         });
 
         return mapOrderToSummary(updatedOrder);
-      });
+      }, TX_OPTIONS);
       await this.syncSessionAfterMutation(context, summary, input.requestId);
       return summary;
     } catch (error) {
@@ -478,7 +479,7 @@ export class OrderActionService {
           },
         });
         return mapOrderToSummary(updatedOrder);
-      });
+      }, TX_OPTIONS);
       await this.syncSessionAfterMutation(context, summary, input.requestId);
       return summary;
     } catch (error) {
@@ -518,7 +519,7 @@ export class OrderActionService {
         include: ORDER_SUMMARY_INCLUDE,
       });
       return mapOrderToSummary(updatedOrder);
-    });
+    }, TX_OPTIONS);
     // patch redis phase
     await this.sessions.patch(context.sessionId, {
       phase: 'awaiting_confirmation',
@@ -552,7 +553,7 @@ export class OrderActionService {
         include: ORDER_SUMMARY_INCLUDE,
       });
       return mapOrderToSummary(updatedOrder);
-    });
+    }, TX_OPTIONS);
     await this.sessions.patch(context.sessionId, {
       draft_version: summary.version,
       phase: 'cancelled',

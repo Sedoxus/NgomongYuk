@@ -234,15 +234,16 @@ describe('AssistantService.handleTurn', () => {
     );
   });
 
-  it('clarifies a confirmation said while still collecting', async () => {
+  it('reads the order back on any confirm_order said while still collecting', async () => {
     const kit = createService();
     kit.predict.mockResolvedValue(makePrediction('confirm_order', []));
 
     const result = await kit.service.handleTurn(makeRequest({ text: 'iya' }));
 
-    expect(result.needsClarification).toBe(true);
-    expect(kit.execute).not.toHaveBeenCalled();
-    expect(kit.prepareSummary).not.toHaveBeenCalled();
+    expect(result.needsClarification).toBe(false);
+    expect(kit.execute).toHaveBeenCalledWith('get_order_summary', {}, context);
+    expect(kit.prepareSummary).toHaveBeenCalledWith({ sessionId });
+    expect(result.phase).toBe('awaiting_confirmation');
   });
 
   it('reads the order back when the customer is done adding items', async () => {

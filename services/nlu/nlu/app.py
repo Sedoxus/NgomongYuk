@@ -37,7 +37,7 @@ menu = load_menu()
 
 def _build_parser():
     """Pilih model kalau ada, selain itu pakai aturan."""
-    model_dir = os.getenv("NLU_MODEL_DIR")
+    model_dir = os.getenv("NLU_MODEL_DIR", './nlu/model')
     if not model_dir:
         return RuleParser(menu)
     path = Path(model_dir)
