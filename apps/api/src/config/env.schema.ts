@@ -30,11 +30,13 @@ const webOrigin = httpUrl.refine((value) => {
 
 export const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).optional(),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   DATABASE_URL: postgresUrl,
   DIRECT_URL: postgresUrl,
   REDIS_URL: redisUrl,
   NLU_URL: httpUrl.default('http://localhost:8002'),
+  NLU_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(15_000),
   WEB_ORIGIN: webOrigin.default('http://localhost:3000'),
 });
 

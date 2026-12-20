@@ -8,8 +8,6 @@ import { ConfigService } from '@nestjs/config';
 import { NluPredictionSchema, type NluPrediction } from '@ngomongyuk/contracts';
 import type { Env } from '../config/env.schema';
 
-const NLU_TIMEOUT_MS = 5_000;
-
 /**
  * Client HTTP ke service NLU Python (POST /parse). Tugasnya kirim teks dan
  * mengembalikan prediksi intent/slot yang SUDAH divalidasi ke kontrak bersama.
@@ -21,15 +19,16 @@ export class NluClientService {
 
   async predict(text: string, sessionId: string): Promise<NluPrediction> {
     const baseUrl = this.config.get('NLU_URL', { infer: true });
+    const timeoutMs = this.config.get('NLU_TIMEOUT_MS', { infer: true });
 
-    // 1) Panggil NLU dengan batas waktu 5 detik. Timeout -> 504, gagal konek -> 503.
+    // 1) Panggil NLU dengan batas waktu dari env (default 15 detik). Timeout -> 504, gagal konek -> 503.
     let response: Response;
     try {
       response = await fetch(new URL('/parse', baseUrl).toString(), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ text, session_id: sessionId }),
-        signal: AbortSignal.timeout(NLU_TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
       if (isTimeout(error)) {

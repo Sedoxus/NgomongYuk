@@ -18,9 +18,21 @@ describe('envSchema', () => {
         DIRECT_URL: validEnvironment.DIRECT_URL,
         REDIS_URL: validEnvironment.REDIS_URL,
         NLU_URL: validEnvironment.NLU_URL,
+        NLU_TIMEOUT_MS: 15_000,
         WEB_ORIGIN: validEnvironment.WEB_ORIGIN,
       }),
     );
+  });
+
+  it('parses optional PORT and custom NLU_TIMEOUT_MS', () => {
+    const parsed = envSchema.parse({
+      ...validEnvironment,
+      PORT: '8080',
+      NLU_TIMEOUT_MS: '45000',
+    });
+
+    expect(parsed.PORT).toBe(8080);
+    expect(parsed.NLU_TIMEOUT_MS).toBe(45_000);
   });
 
   it.each([
@@ -30,6 +42,9 @@ describe('envSchema', () => {
     ['REDIS_URL', 'redis://'],
     ['NLU_URL', 'ftp://localhost:8002'],
     ['NLU_URL', 'http://'],
+    ['NLU_TIMEOUT_MS', '500'],
+    ['NLU_TIMEOUT_MS', '150000'],
+    ['PORT', '0'],
     ['WEB_ORIGIN', 'http://localhost:3000/api'],
   ])('rejects an invalid %s', (key, value) => {
     expect(() => envSchema.parse({ ...validEnvironment, [key]: value })).toThrow();

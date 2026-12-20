@@ -8,6 +8,7 @@ import { SessionModule } from './session/session.module';
 import { OrderModule } from './order/order.module';
 import { AssistantModule } from './assistant/assistant.module';
 import { KitchenModule } from './kitchen/kitchen.module';
+import { HealthController } from './health/health.controller';
 import { APP_PIPE } from '@nestjs/core';
 import { ZodValidationPipe } from 'nestjs-zod';
 
@@ -26,7 +27,7 @@ import { ZodValidationPipe } from 'nestjs-zod';
     AssistantModule,
     KitchenModule,
   ],
-  controllers: [],
+  controllers: [HealthController],
   providers: [{ provide: APP_PIPE, useClass: ZodValidationPipe }],
 })
 export class AppModule {}
