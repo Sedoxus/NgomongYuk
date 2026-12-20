@@ -1,0 +1,54 @@
+# vc & editor/tooling
+.git
+.gitignore
+.editorconfig
+.prettierignore
+.prettierrc.json
+eslint.config.mjs
+.vscode
+.agents
+.claude
+.cursor
+.devin
+.vercel
+.windsurf
+
+#env 
+.env
+.env.*
+*.pem
+*.key
+
+#Dependency & cache lokal
+**/node_modules
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+
+#Hasil build lama & file test/log
+**/dist
+**/build
+**/out
+**/.next
+**/coverage
+**/test-results
+**/playwright-report
+**/*.tsbuildinfo
+**/*.log
+apps/api/generated
+
+
+# Folder/file non-runtime yang ga dibutuhkan container prod
+docs
+training
+scripts
+infra
+services/asr/scripts/recordings
+services/asr/tests
+services/nlu/tests
+apps/web/e2e
+apps/web/test
+apps/api/test
+**/*.md
+*.bak

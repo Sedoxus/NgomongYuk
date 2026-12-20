@@ -1,0 +1,52 @@
+services:
+  nlu:
+    build:
+      context: ..
+      dockerfile: services/nlu/Dockerfile
+    ports:
+      - "8002:8002"
+    environment:
+      NLU_MODEL_DIR: /app/nlu/model
+      PORT: "8002"
+
+  asr:
+    build:
+      context: ..
+      dockerfile: services/asr/Dockerfile
+    ports:
+      - "8001:8001"
+    environment:
+      PORT: "8001"
+
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    ports:
+      - "3001:3001"
+    env_file:
+      - ../.env
+    environment:
+      NODE_ENV: production
+      API_PORT: "3001"
+      # Pakai nama service 'nlu', BUKAN localhost!
+      NLU_URL: http://nlu:8002
+      NLU_TIMEOUT_MS: "30000"
+      WEB_ORIGIN: http://localhost:3000
+    depends_on:
+      - nlu
+
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      args:
+        # Diakses dari browser laptop -> tetap localhost
+        VITE_API_URL: http://localhost:3001
+        VITE_ASR_WS_URL: ws://localhost:8001/ws/transcribe
+        VITE_DATA_SOURCE: http
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+      - asr

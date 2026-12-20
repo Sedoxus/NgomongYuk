@@ -44,5 +44,10 @@
     "type": "git",
     "url": "git+https://github.com/Sedoxus/NgomongYuk.git"
   },
-  "license": "ISC"
+  "license": "ISC",
+  "allowScripts": {
+    "unrs-resolver@1.12.2": true,
+    "esbuild@0.28.2": true,
+    "@prisma/engines@7.9.1": true
+  }
 }
